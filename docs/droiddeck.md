@@ -29,13 +29,18 @@ existing checkout or let the builder download it (pinned SHA-1 checked). The Pyt
 dependency is installed automatically if missing.
 
 Reproducibility: the release-gated `.so` hash is pinned in `release-defaults.env`
-(`ANDROID_GATED_SO_SHA256`), and the published v15.2.1 zip SHA-256 is in the README table. A build from
-this source with the pinned toolchain should match both — verify with `sha256sum` on the built
-`libvulkan_freedreno.so` and the zip.
+(`ANDROID_GATED_SO_SHA256`), and the published v15.2.1 zip SHA-256 is in the README table. Our
+local rebuild is deterministic (two runs, identical bytes) but its `.so` does **not** match the
+gated pin — upstream CI runs on a pinned ubuntu-24.04 toolchain that we have not fully reproduced.
+See [Provenance of our build](#provenance-of-our-build). Verify any built `.so` and zip with
+`sha256sum` against those pins before trusting them.
 
 ## Install on the Duo
 
-1. Copy the zip to the device, e.g. `adb push out/Turnip-Duo-v15.2.1.zip /sdcard/Download/`.
+1. Copy the zip to the device, e.g. `adb push Turnip-Duo-v15.2.1.zip /sdcard/Download/`.
+   Recommended source: the official release zip — download it and check SHA-256 against the README
+table (`11932bc7a0d8010ca620574c8a32595145d9d5c65f72e8d0147a2e0dcf554ebc`, verified 2026-12-21).
+   Use a locally built zip only after it matches the gated `.so` pin.
 2. In DroidDeck open the driver settings and use **"Import an AdrenoTools zip"** to pick the zip.
 3. Check the install log at
    `/sdcard/Android/data/com.droiddeck.launcher/files/driver-setup.txt`; a successful import records
@@ -58,8 +63,16 @@ any extra setup on the device.
   changes.
 - Mesa: 27.0.0-devel @ `dbfb907dbf0dcc32f49434c7d4d1ba81876ad280`; Android NDK r29
   (`29.0.14206865`).
-- Package: `out/Turnip-Duo-v15.2.1.zip` — `meta.json` + `libvulkan_freedreno.so`.
-  zip SHA-256: `_PENDING_`; `.so` SHA-256 vs `ANDROID_GATED_SO_SHA256`: `_PENDING_`.
+- Official release (used for the Duo install): zip SHA-256 `11932bc7a0d8010ca620574c8a32595145d9d5c65f72e8d0147a2e0dcf554ebc`
+  — download from the 15.2.1 release verified byte-identical to the published value on 2026-12-21; its
+  `.so` is `09b2795c…` = `ANDROID_GATED_SO_SHA256`.
+- Local rebuild (2026-12-21, t470, NDK r29 `29.0.14206865` + pinned patch set `25e9860e…`,
+  meson 1.12.1): deterministic — two full rebuilds produced identical bytes — zip `69fbfc9b120685f2d7be92df24ca5c995bb59b233e7c75b2f0a4a1865d7f1657`,
+  `.so` `613116269d51eaf7df4e1da8caf82ada9fe22febf283299fc0cb03d625025e53` (same size as the
+  official `.so`, `meta.json` identical). The `.so` does **not** match the gated pin; suspected
+  host-toolchain drift vs the pinned ubuntu-24.04 CI (Python 3.13 vs 3.12, ninja/flex/bison/glslang
+  versions). Not used for the Duo install; kept as the from-source fallback.
+  Build logs + both zips preserved at `/home/mkager/turnip-build-chen/` on t470.
 
 ## Hardware verification (RP Duo, DroidDeck)
 
