@@ -14,6 +14,10 @@ In **Breath of the Wild 1.6.0** on Peanuts Native 0.2.2.1, Link reached the king
 2. Open the GPU driver manager in an emulator with AdrenoTools support. Import the file and select **Turnip Duo v15.2.1**. Check any per-game driver selection.
 3. Restart the game. Keep your saves and shader caches. The first launch may spend time preparing shaders. To roll back, select your previous driver and restart the game.
 
+**Using DroidDeck (Retroid Pocket Duo guest environment)?** The same Android zip imports through the
+in-app **"Import an AdrenoTools zip"** picker — build, install and verification steps in
+[docs/droiddeck.md](docs/droiddeck.md).
+
 **Upgrading in Peanuts Native?** A game can override your default driver. Open the game’s settings, go to **Graphics → GPU driver** and select **Turnip Duo v15.2.1** or the matching default. The results below use 15.1 as the previous public release. The versions labeled `15.2-botlog` and `15.2-botfix` were internal test builds.
 
 | Build | Details |
