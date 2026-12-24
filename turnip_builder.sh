@@ -42,6 +42,28 @@
 #                     which the upstream X11 WSI needs and Winlator lacks)
 #   GLIBC_ROOTFS_LIBS Libraries the target rootfs provides; the build fails if
 #                     the driver needs one that is in neither list
+#   GLIBC_CROSS       auto (default: cross-compile when the host is not aarch64,
+#                     native when it is), 1 to force cross, 0 to force native.
+#                     Cross mode needs Ubuntu's aarch64-linux-gnu toolchain:
+#                     use the system install (apt-get install gcc-aarch64-linux-gnu
+#                     g++-aarch64-linux-gnu) or let the builder unpack its own
+#                     copy into turnip_workdir (no root needed).
+#   GLIBC_SYSROOT_SUITE Ubuntu arm64 release providing the cross-compile sysroot
+#                     (default: noble = glibc 2.39, the floor DroidDeck's own
+#                     guest-runtime drivers are built against; jammy=2.35,
+#                     focal=2.31). Built with apt --download-only into a scratch
+#                     root, same approach as DroidDeck's scripts/linux_sysroot.sh.
+#   GLIBC_SYSROOT     Reuse an existing sysroot dir instead of downloading one
+#   GLIBC_CPU_FLAGS   -march/-mtune for the glibc build
+#                     (default: -march=armv8.2-a+dotprod -mtune=generic, safe on
+#                     any Q7790 guest; the Android target's armv8.6 flags also
+#                     work, it is the same silicon)
+#   GLIBC_TARGET_ZIP  1 (default): also emit a guest-runtime .zip (meta.json +
+#                     libvulkan_freedreno.so) for the DroidDeck/Adrenotools
+#                     "Add driver" slot, 0 for the .tzst only
+#   GLIBC_ZIP_NAME    Driver name in the guest-runtime zip's meta.json
+#                     (default: freedreno-guest; do not reuse "freedreno",
+#                     the preinstalled driver's name)
 #
 # Patch folder layout (see patches/README.md):
 #   patches/*.patch|*.diff|*.py|*.sh   applied to every build, in name order
@@ -81,12 +103,18 @@ PATCH_ONLY="${PATCH_ONLY:-0}"
 ALLOW_FUZZ="${ALLOW_FUZZ:-0}"
 BUILD_TARGET="${BUILD_TARGET:-android}"
 GLIBC_ICD_LIBRARY_PATH="${GLIBC_ICD_LIBRARY_PATH:-/data/data/com.winlator/files/rootfs/lib/libvulkan_freedreno.so}"
-GLIBC_EXTRA_LIBS="${GLIBC_EXTRA_LIBS-libxcb-xfixes.so.0}"
+GLIBC_EXTRA_LIBS="${GLIBC_EXTRA_LIBS-libxcb-xfixes.so.0 libxcb-sync.so.1 libxshmfence.so.1}"
 # Libraries the Winlator rootfs is known to provide: the NEEDED list of the
 # official Winlator Turnip packages (24.1.0, 25.0.0, 26.0.3). The glibc build
 # fails if the driver needs anything outside this list and GLIBC_EXTRA_LIBS,
 # because such a driver does not load (VK_ERROR_INCOMPATIBLE_DRIVER).
 GLIBC_ROOTFS_LIBS="${GLIBC_ROOTFS_LIBS-libz.so.1 libdrm.so.2 libxcb.so.1 libX11-xcb.so.1 libxcb-dri3.so.0 libxcb-present.so.0 libxcb-randr.so.0 libxcb-shm.so.0 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1}"
+GLIBC_CROSS="${GLIBC_CROSS:-auto}"
+GLIBC_SYSROOT_SUITE="${GLIBC_SYSROOT_SUITE:-noble}"
+GLIBC_SYSROOT="${GLIBC_SYSROOT:-}"
+GLIBC_CPU_FLAGS="${GLIBC_CPU_FLAGS:--march=armv8.2-a+dotprod -mtune=generic}"
+GLIBC_TARGET_ZIP="${GLIBC_TARGET_ZIP:-1}"
+GLIBC_ZIP_NAME="${GLIBC_ZIP_NAME:-freedreno-guest}"
 
 # CPU-side tuning for the Android builds (idea from turnip-sd865-z, change 4).
 # Only the code that runs on the CPU (command recording, shader compiler) is
@@ -164,8 +192,11 @@ run_all(){
 	rm -rf "$OUT_DIR"
 	mkdir -p "$OUT_DIR"
 
-	if [ "$PATCH_ONLY" != "1" ] && [ "$BUILD_TARGET" != "glibc" ]; then
-		prepare_ndk
+	if [ "$PATCH_ONLY" != "1" ]; then
+		case "$BUILD_TARGET" in
+		android) prepare_ndk ;;
+		glibc)   prepare_glibc ;;
+		esac
 	fi
 	clone_mesa
 	write_build_info
@@ -182,8 +213,24 @@ run_all(){
 check_deps(){
 	local deps="git python3 patch"
 	if [ "$PATCH_ONLY" != "1" ]; then
-		deps="$deps meson ninja flex bison glslangValidator"
+		deps="$deps meson ninja"
 		case "$BUILD_TARGET" in
+		android|zink)
+			deps="$deps flex bison glslangValidator"
+			;;
+		glibc)
+			# glslangValidator is a build-machine program that mesa requires for
+			# any freedreno-vulkan build (it compiles the shader preamble); on
+			# Ubuntu it is in the glslang-tools package. When it is missing, the
+			# builder builds glslang from source into the workdir instead (needs
+			# cmake), so it is not a hard requirement here. flex/bison are only
+			# needed by the GL frontends this target does not build.
+			if command -v glslangValidator >/dev/null 2>&1; then
+				deps="$deps glslangValidator"
+			else
+				deps="$deps cmake"
+			fi
+			;;
 		android)
 			deps="$deps unzip curl zip"
 			;;
@@ -191,8 +238,19 @@ check_deps(){
 			deps="$deps unzip curl zip readelf patchelf"
 			;;
 		glibc)
-			deps="$deps cc c++ pkg-config tar zstd readelf objdump"
-			[ "$(uname -m)" = "aarch64" ] || die "the glibc target builds natively and needs an aarch64 host (this is $(uname -m))"
+			if [ "$GLIBC_CROSS" = "auto" ]; then
+				if [ "$(uname -m)" = "aarch64" ]; then GLIBC_CROSS=0; else GLIBC_CROSS=1; fi
+			fi
+			if [ "$GLIBC_CROSS" = "1" ]; then
+				# cc/c++ are the aarch64-linux-gnu cross toolchain, resolved in
+				# prepare_glibc (system install or self-unpacked copy); readelf and
+				# objdump must read aarch64 (standard multi-target binutils do).
+				deps="$deps pkg-config tar zstd readelf objdump"
+			else
+				deps="$deps cc c++ pkg-config tar zstd readelf objdump"
+				[ "$(uname -m)" = "aarch64" ] || die "the glibc target builds natively and needs an aarch64 host (this is $(uname -m)); set GLIBC_CROSS=1 to cross-compile"
+			fi
+			[ "$GLIBC_TARGET_ZIP" = "1" ] && deps="$deps zip"
 			;;
 		esac
 	fi
@@ -962,6 +1020,306 @@ EOF
 	info "Created $OUT_DIR/$zipname"
 }
 
+apt_download_debs(){
+	# apt_download_debs <apt_root> <arch> <mirror_base> <suite> <packages...>
+	# Download <packages> with their full dependency closure for <arch> as .debs
+	# into <apt_root>/var/cache/apt/archives. Runs the host apt against a scratch
+	# root (fake APT Dir + APT::Architecture), so it needs no root and changes no
+	# installed dpkg architecture. Same approach as DroidDeck's scripts/linux_sysroot.sh.
+	local aptroot="$1" arch="$2" base="$3" suite="$4"; shift 4
+	local keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+	[ -f "$keyring" ] || die "need $keyring (Ubuntu host) to download Ubuntu debs; on other distros, pre-build $suite/$arch packages and set GLIBC_SYSROOT"
+	local dlist
+	dlist="$(mktemp)"
+	if ! apt-get -o "Dir=$aptroot" -o "APT::Architecture=$arch" -o "APT::Architectures=$arch" -o "Debug::NoLocking=1" -qq update >>"$dlist" 2>&1; then
+		tail -n 5 "$dlist"; rm -f "$dlist"; die "apt update failed for $suite/$arch from $base"
+	fi
+	rm -f "$dlist"
+	apt-get -o "Dir=$aptroot" -o "APT::Architecture=$arch" -o "APT::Architectures=$arch" -o "Debug::NoLocking=1" -qq --download-only -y --no-install-recommends install "$@" >/dev/null 2>&1 \
+		|| die "apt-get download failed for: $*"
+	local n
+	n="$(ls "$aptroot"/var/cache/apt/archives/*.deb 2>/dev/null | wc -l)"
+	[ "$n" -gt 0 ] || die "no debs downloaded for $suite/$arch"
+	echo "  downloaded $n debs"
+}
+
+build_glibc_sysroot(){
+	# build_glibc_sysroot <sysroot_dir>
+	# Unpack an Ubuntu arm64 dev set (glibc + X11/xcb + drm, the closure the
+	# X11 WSI needs) into <sysroot_dir> as a compiler sysroot, with usr-merge
+	# symlinks and relative symlinks (absolute ones would dangle when the
+	# sysroot moves or is passed via --sysroot).
+	local sysroot="$1"
+	local aptroot="${sysroot}.apt"
+	local suite="$GLIBC_SYSROOT_SUITE"
+	local mirror="http://ports.ubuntu.com/ubuntu-ports"
+	echo "Building $suite/arm64 sysroot in $sysroot (apt download-only) ..."
+	rm -rf "$sysroot" "$aptroot"
+	mkdir -p "$aptroot"/etc/apt/{apt.conf.d,preferences.d,sources.list.d,trusted.gpg.d} \
+		         "$aptroot"/var/lib/apt/lists/partial "$aptroot"/var/cache/apt/archives/partial "$aptroot"/var/lib/dpkg
+	touch "$aptroot"/var/lib/dpkg/status
+	for p in "$suite" "$suite-updates" "$suite-security"; do
+		echo "deb [arch=arm64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] $mirror $p main universe" \
+			>>"$aptroot"/etc/apt/sources.list
+	done
+	apt_download_debs "$aptroot" arm64 "$mirror" "$suite" \
+		libc6-dev linux-libc-dev libdrm-dev \
+		libx11-dev libx11-xcb-dev \
+		libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
+		libxcb-xfixes0-dev libxcb-shm0-dev libxshmfence-dev libxrandr-dev \
+		libxkbcommon-dev zlib1g-dev libexpat1-dev libatomic1
+	mkdir -p "$sysroot"
+	local deb
+	for deb in "$aptroot"/var/cache/apt/archives/*.deb; do
+		dpkg-deb -x "$deb" "$sysroot"
+	done
+	# meson probes cc.has_library('atomic'): give the runtime lib a linkable .so
+	ln -sf libatomic.so.1 "$sysroot/usr/lib/aarch64-linux-gnu/libatomic.so"
+	# Record what went in (glibc version etc.) for the release notes.
+	ls "$aptroot"/var/cache/apt/archives/*.deb | xargs -n1 basename >"$OUT_DIR/glibc-sysroot-debs.txt"
+	rm -rf "$aptroot"
+	# usr-merge: top-level dirs the toolchain may look in.
+	local dir
+	for dir in bin sbin lib; do
+		[ -e "$sysroot/$dir" ] || ln -s "usr/$dir" "$sysroot/$dir"
+	done
+	# aarch64 binutils (and -maarch64linux in general) also search
+	# usr/<triplet>/lib, which the usr-merge layout never creates on its own.
+	mkdir -p "$sysroot/usr/aarch64-linux-gnu"
+	[ -e "$sysroot/usr/aarch64-linux-gnu/lib" ] \
+		|| ln -s "../lib/aarch64-linux-gnu" "$sysroot/usr/aarch64-linux-gnu/lib"
+	# Make absolute symlinks relative so the sysroot stays self-contained.
+	find "$sysroot" -type l -lname '/*' | while read -r link; do
+		ln -sfn "$(realpath -m --relative-to="$(dirname "$link")" "$sysroot$(readlink "$link")")" "$link"
+	done
+	[ -f "$sysroot/usr/lib/aarch64-linux-gnu/libc.so.6" ] || die "sysroot is missing libc.so.6, got a broken $suite/arm64 download"
+	echo "  sysroot glibc: $(objdump -f "$sysroot/usr/lib/aarch64-linux-gnu/libc.so.6" 2>/dev/null | head -n1 | grep -oE 'version [0-9.]+.*' || echo unknown)"
+}
+
+# Run a tiny grammar through a bison binary to prove it can actually run
+# (the Debian package hard-codes /usr/bin/m4 and dies in a prefix).
+bison_smoke() {
+	local t g
+	t="$(mktemp -d)" || return 1
+	g="$t/g.y"
+	{
+		printf '%%start a\n'
+		printf '%%%%\n'
+		printf 'a : "x"\n'
+		printf '%%%%\n'
+		printf 'void yyerror(const char*m){}\n'
+	} >"$g"
+	"$1" "$g" -o "$t/g.c" >/dev/null 2>&1
+	local rc=$?
+	rm -rf "$t"
+	return $rc
+}
+
+prepare_glibc(){
+	# Resolve the glibc build mode (native vs cross) and, for cross builds,
+	# provide the aarch64-linux-gnu toolchain and the target sysroot, then
+	# write the meson cross file.
+	if [ "$GLIBC_CROSS" = "auto" ]; then
+		if [ "$(uname -m)" = "aarch64" ]; then GLIBC_CROSS=0; else GLIBC_CROSS=1; fi
+	fi
+	case "$GLIBC_CROSS" in
+	0|1) ;; *) die "GLIBC_CROSS must be auto, 0 or 1, not '$GLIBC_CROSS'" ;;
+	esac
+	if [ "$GLIBC_CROSS" = "0" ]; then
+		echo "glibc target: native build on aarch64 host"
+		return 0
+	fi
+
+	# --- cross toolchain: system install first, else self-unpacked copy ---
+	GLIBC_TC=""
+	if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+		GLIBC_TC_BIN="$(dirname "$(command -v aarch64-linux-gnu-gcc)")"
+		echo "glibc target: cross build with the system aarch64-linux-gnu toolchain"
+	else
+		GLIBC_TC="$workdir/toolchain-glibc"
+		if [ ! -x "$GLIBC_TC/usr/bin/aarch64-linux-gnu-gcc" ]; then
+			echo "No system aarch64-linux-gnu toolchain found; unpacking one into $GLIBC_TC (no root needed) ..."
+			local aptroot="$workdir/toolchain-glibc.apt"
+			rm -rf "$GLIBC_TC" "$aptroot"
+			mkdir -p "$aptroot"/etc/apt/{apt.conf.d,preferences.d,sources.list.d,trusted.gpg.d} \
+			         "$aptroot"/var/lib/apt/lists/partial "$aptroot"/var/cache/apt/archives/partial "$aptroot"/var/lib/dpkg
+			touch "$aptroot"/var/lib/dpkg/status
+			local suite
+			suite="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+			[ -n "$suite" ] || die "cannot detect the host Ubuntu release from /etc/os-release"
+			echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://us.archive.ubuntu.com/ubuntu $suite main universe" \
+				>>"$aptroot"/etc/apt/sources.list
+			apt_download_debs "$aptroot" "$(dpkg --print-architecture)" "http://us.archive.ubuntu.com/ubuntu" "$suite" \
+				gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+			mkdir -p "$GLIBC_TC"
+			local deb
+			for deb in "$aptroot"/var/cache/apt/archives/*.deb; do
+				dpkg-deb -x "$deb" "$GLIBC_TC"
+			done
+			rm -rf "$aptroot"
+			[ -x "$GLIBC_TC/usr/bin/aarch64-linux-gnu-gcc" ] || die "toolchain unpack failed: aarch64-linux-gnu-gcc not found in $GLIBC_TC"
+		fi
+		# The binutils/gcc-cross debs also carry a copy of the target glibc under
+		# usr/aarch64-linux-gnu/lib (libc.so, ld-linux, ...). That libc.so linker
+		# script hard-codes /usr/aarch64-linux-gnu/lib/... paths, and ld does NOT
+		# apply --sysroot to members of a script it found via an absolute -L path
+		# (gcc's LIBRARY_PATH), so the link picks the toolchain libc.so and fails
+		# with "cannot find /usr/aarch64-linux-gnu/lib/libc.so.6". Glibc must come
+		# from the target sysroot only. Delete exactly the glibc files; the compiler
+		# runtimes (crt*.o, libgcc_s.so.1, libatomic.so.1, libstdc++.so.6, ...)
+		# stay where the gcc-cross libdir symlinks expect them.
+		if [ -d "$GLIBC_TC/usr/aarch64-linux-gnu/lib" ]; then
+			( cd "$GLIBC_TC/usr/aarch64-linux-gnu/lib" && rm -rf \
+				libc.so libc.so.6 libc.a libc_nonshared.a 'libc_malloc_debug.so'* \
+				'libBrokenLocale.so'* libBrokenLocale.a 'libanl.so'* libanl.a \
+				libdl.a libdl.so.2 libg.a 'libm.so'* libm.a libm-*.a \
+				libmcheck.a libmemusage.so libmvec.a libnsl.so.1 \
+				'libnss_compat.so'* 'libnss_dns.so'* 'libnss_files.so'* 'libnss_hesiod.so'* \
+				libpcprofile.so 'libpthread.so'* libpthread.a libpthread_nonshared.a \
+				libresolv.a libresolv.so libresolv.so.2 librt.a librt.so.1 \
+				'libthread_db.so'* libutil.a libutil.so.1 ld-linux-aarch64.so.1 )
+			fi
+		# The unpacked compiler's sibling binutils (as/ld) load host .so's from the
+		# unpacked multiarch lib dir, which is not on the default loader path.
+		local tctripet
+		case "$(dpkg --print-architecture)" in
+		amd64) tctripet="x86_64-linux-gnu" ;;
+		i386)  tctripet="i386-linux-gnu" ;;
+		*)     tctripet="$(dpkg --print-architecture)-linux-gnu" ;;
+		esac
+		export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$GLIBC_TC/usr/lib/$tctripet"
+		GLIBC_TC_BIN="$GLIBC_TC/usr/bin"
+		echo "glibc target: cross build with unpacked toolchain in $GLIBC_TC"
+	fi
+
+	# --- target sysroot ---
+	if [ -z "$GLIBC_SYSROOT" ]; then
+		GLIBC_SYSROOT="$workdir/sysroot-glibc"
+		[ -f "$GLIBC_SYSROOT/usr/lib/aarch64-linux-gnu/libc.so.6" ] || build_glibc_sysroot "$GLIBC_SYSROOT"
+	else
+		GLIBC_SYSROOT="$(cd "$GLIBC_SYSROOT" && pwd)"
+		[ -f "$GLIBC_SYSROOT/usr/lib/aarch64-linux-gnu/libc.so.6" ] \
+			|| die "GLIBC_SYSROOT=$GLIBC_SYSROOT is not a usable arm64 sysroot (no usr/lib/aarch64-linux-gnu/libc.so.6)"
+	fi
+
+	# meson runs glslangValidator on the build machine to compile the shader
+	# preamble of any freedreno-vulkan build. If the host has no system copy
+	# and there is no root for apt, build glslang from source into the
+	# workdir; upstream renamed the binary to 'glslang', so alias it to the
+	# name mesa looks for.
+	if ! command -v glslangValidator >/dev/null 2>&1; then
+		local gl="$workdir/glslang-host"
+		if [ ! -x "$gl/bin/glslangValidator" ]; then
+			echo "glslangValidator not found on the host; building glslang from source into $gl ..."
+			rm -rf "$gl"
+			git clone --quiet --depth 1 https://github.com/KhronosGroup/glslang.git "$gl/src"
+			(cd "$gl/src" && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+				-DBUILD_SHARED_LIBS=OFF -DENABLE_GLSLANG_TESTS=OFF -DGLSLANG_TESTS=OFF -DENABLE_OPT=0 >/dev/null \
+				&& ninja -C build glslang-standalone) || die "host glslang build failed"
+			mkdir -p "$gl/bin"
+			cp "$gl/src/build/StandAlone/glslang" "$gl/bin/glslang"
+			ln -s glslang "$gl/bin/glslangValidator"
+		fi
+		export PATH="$gl/bin:$PATH"
+	fi
+
+	# Mesa's freedreno parser needs bison and flex. The host has neither and no
+	# root for apt, so unpack the host-arch debs the same rootless way as the
+	# sysroot (download-only apt against a scratch root).
+	local hosttools="$workdir/host-tools"
+	# A usable bison: a system copy that passes the smoke test, or a prefix
+	# copy (usr/bin from the deb, bin from a tarball build). flex is
+	# self-contained, so an existing copy is enough.
+	usable_bison() {
+		local c
+		if c="$(command -v bison 2>/dev/null)" && bison_smoke "$c"; then return 0; fi
+		[ -x "$hosttools/bin/bison" ] && bison_smoke "$hosttools/bin/bison" && return 0
+		[ -x "$hosttools/usr/bin/bison" ] && bison_smoke "$hosttools/usr/bin/bison" && return 0
+		return 1
+	}
+	usable_flex() {
+		command -v flex >/dev/null 2>&1 && return 0
+		[ -x "$hosttools/usr/bin/flex" ] && return 0
+		return 1
+	}
+	if ! usable_flex || ! usable_bison; then
+		echo "bison/flex not usable; unpacking their debs into $hosttools (no root needed) ..."
+		local hroot="$workdir/host-tools.apt"
+		rm -rf "$hosttools" "$hroot"
+		mkdir -p "$hroot"/etc/apt/{apt.conf.d,preferences.d,sources.list.d,trusted.gpg.d} \
+			         "$hroot"/var/lib/apt/lists/partial "$hroot"/var/cache/apt/archives/partial "$hroot"/var/lib/dpkg
+		touch "$hroot"/var/lib/dpkg/status
+		local hsuite
+		hsuite="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+		[ -n "$hsuite" ] || die "cannot detect the host Ubuntu release from /etc/os-release"
+		echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://us.archive.ubuntu.com/ubuntu $hsuite main universe" \
+			>>"$hroot"/etc/apt/sources.list
+		apt_download_debs "$hroot" "$(dpkg --print-architecture)" "http://us.archive.ubuntu.com/ubuntu" "$hsuite" bison flex
+		mkdir -p "$hosttools"
+		local deb
+		for deb in "$hroot"/var/cache/apt/archives/*.deb; do
+			dpkg-deb -x "$deb" "$hosttools"
+		done
+		rm -rf "$hroot"
+		usable_flex || die "bison/flex unpack failed in $hosttools"
+		# The Debian bison package hard-codes /usr/bin/m4 (a Debian patch),
+		# so a prefix-unpacked copy only works when the host has m4.
+		usable_bison || echo "packaged bison cannot run here; will build bison from the GNU tarball"
+	fi
+	if ! usable_bison; then
+			echo "building bison 3.8.2 from the GNU tarball into $hosttools ..."
+			(
+				cd "$workdir"
+				curl -fsSL -o bison-3.8.2.tar.xz https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz
+				rm -rf bison-src bison-3.8.2
+				tar xf bison-3.8.2.tar.xz
+				cd bison-3.8.2
+				M4="$(command -v m4 || echo "$hosttools/usr/bin/m4")" \
+					./configure --prefix="$hosttools" --quiet >/dev/null
+				make -j"$(nproc)" >/dev/null
+				make install >/dev/null
+			) || die "host bison source build failed"
+			bison_smoke "$hosttools/bin/bison" || die "built bison fails its smoke test"
+	fi
+	export PATH="$hosttools/bin:$hosttools/usr/bin:$PATH"
+
+	# --- meson cross file ---
+	local ccflags="" f
+	for f in "--sysroot=$GLIBC_SYSROOT" "-L$GLIBC_SYSROOT/usr/lib/aarch64-linux-gnu"; do
+		ccflags="${ccflags}'$f', "
+	done
+	for f in $GLIBC_CPU_FLAGS; do ccflags="${ccflags}'$f', "; done
+	# Meson passes each link-args element as one argv item; a string with an
+	# embedded space reaches the driver unsplit, so -L is silently lost.
+	local linkargs="'--sysroot=$GLIBC_SYSROOT', '-L$GLIBC_SYSROOT/usr/lib/aarch64-linux-gnu'"
+	cat <<EOF >"$workdir/glibc-aarch64.txt"
+[binaries]
+c = '$GLIBC_TC_BIN/aarch64-linux-gnu-gcc'
+cpp = '$GLIBC_TC_BIN/aarch64-linux-gnu-g++'
+ar = '$GLIBC_TC_BIN/aarch64-linux-gnu-ar'
+strip = '$GLIBC_TC_BIN/aarch64-linux-gnu-strip'
+objcopy = '$GLIBC_TC_BIN/aarch64-linux-gnu-objcopy'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'armv8'
+endian = 'little'
+
+[properties]
+sys_root = '$GLIBC_SYSROOT'
+pkg_config_libdir = '$GLIBC_SYSROOT/usr/lib/aarch64-linux-gnu/pkgconfig:$GLIBC_SYSROOT/usr/share/pkgconfig'
+
+[built-in options]
+c_args = [${ccflags%, }]
+cpp_args = [${ccflags%, }]
+c_link_args = [$linkargs]
+cpp_link_args = [$linkargs, '-static-libstdc++']
+EOF
+	echo "  cross file: $workdir/glibc-aarch64.txt (sysroot $GLIBC_SYSROOT, cpu: $GLIBC_CPU_FLAGS)"
+}
+
 compile_glibc(){
 	local variant="$1"
 	builddir="$workdir/build-glibc-$variant"
@@ -976,10 +1334,21 @@ compile_glibc(){
 	# path (wsi_common_drm.c) is not compiled. libstdc++ is linked statically, so the driver
 	# does not depend on the rootfs having a libstdc++ as new as the build
 	# host's.
+	local cross_arg=""
+	if [ "$GLIBC_CROSS" = "1" ]; then
+		# Cross file carries the compilers, sysroot, pkg-config search dirs and
+		# -static-libstdc++ (cpp_link_args); do not pass those via -D as well.
+		cross_arg="--cross-file $workdir/glibc-aarch64.txt"
+	fi
+	local static_libstdcxx=""
+	if [ "$GLIBC_CROSS" != "1" ]; then
+		static_libstdcxx="-Dcpp_link_args=-static-libstdc++"
+	fi
 	echo "Configuring (glibc, X11) ..."
 	(cd "$srcdir" && meson setup "$builddir" \
 		--prefix "$installdir" \
 		--libdir lib \
+		$cross_arg \
 		-Dbuildtype=release \
 		-Db_lto=false \
 		-Dstrip=true \
@@ -996,7 +1365,7 @@ compile_glibc(){
 		-Dglx=disabled \
 		-Dllvm=disabled \
 		-Dzstd=disabled \
-		-Dcpp_link_args=-static-libstdc++ \
+		$static_libstdcxx \
 		-Dvideo-codecs=)
 
 	echo "Compiling ..."
@@ -1033,16 +1402,23 @@ EOF
 	local needed
 	needed="$(readelf -d "$lib" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ')"
 
-	# Bundle a GLIBC_EXTRA_LIBS entry only when the driver links it.
-	local extra path ldcache bundled=""
-	ldcache="$(ldconfig -p)"
+	# Bundle a GLIBC_EXTRA_LIBS entry only when the driver links it. Native
+	# builds pull it from the (aarch64) host; cross builds from the sysroot.
+	local extra path bundled=""
 	for extra in $GLIBC_EXTRA_LIBS; do
 		case " $needed " in
 		*" $extra "*) ;;
 		*) continue ;;
 		esac
-		path="$(awk -v n="$extra" '$1 == n && /AArch64|aarch64/ && !found {print $NF; found=1}' <<< "$ldcache")"
-		[ -n "$path" ] || die "extra library $extra not found on the build host"
+		if [ "$GLIBC_CROSS" = "1" ]; then
+			path="$GLIBC_SYSROOT/usr/lib/aarch64-linux-gnu/$extra"
+			[ -e "$path" ] || die "extra library $extra not found in the sysroot"
+		else
+			local ldcache
+			ldcache="$(ldconfig -p)"
+			path="$(awk -v n="$extra" '$1 == n && /AArch64|aarch64/ && !found {print $NF; found=1}' <<< "$ldcache")"
+			[ -n "$path" ] || die "extra library $extra not found on the build host"
+		fi
 		cp -L "$path" "$pkg/usr/lib/$extra"
 		bundled="$bundled $extra"
 	done
@@ -1066,6 +1442,8 @@ GLIBCXX_REQUIRED=$glibcxx_req
 GLIBC_NEEDED=${needed% }
 GLIBC_EXTRA_LIBS=${bundled# }
 GLIBC_BUILD_HOST=$(. /etc/os-release && echo "$PRETTY_NAME")
+GLIBC_BUILD_MODE=$([ "$GLIBC_CROSS" = "1" ] && echo cross || echo native)
+GLIBC_SYSROOT_SUITE=$GLIBC_SYSROOT_SUITE
 GLIBC_ICD_LIBRARY_PATH=$GLIBC_ICD_LIBRARY_PATH
 EOF
 
@@ -1077,6 +1455,39 @@ EOF
 	echo "Needs glibc >= $glibc_req"
 	echo "Needs libstdc++ GLIBCXX >= ${glibcxx_req:-none (not linked dynamically)}"
 	info "Created $OUT_DIR/$name"
+
+	if [ "$GLIBC_TARGET_ZIP" = "1" ]; then
+		package_glibc_zip "$variant" "$suffix"
+	fi
+}
+
+package_glibc_zip(){
+	# Also emit the guest-runtime .zip format that DroidDeck/Adrenotools
+	# "Add driver" accepts (their scripts/package_bundle.py): meta.json and the
+	# ICD library at the archive root. GLIBC_ZIP_NAME must stay distinct from
+	# "freedreno", the preinstalled driver's name.
+	local variant="$1" suffix="$2"
+	local lib="$installdir/lib/libvulkan_freedreno.so"
+	local zipname="$ZIP_PREFIX-v$BUILD_VERSION$suffix-glibc-guest.zip"
+	local pkg="$workdir/pkg-guestzip-$variant"
+	rm -rf "$pkg"
+	mkdir -p "$pkg"
+	cat <<EOF >"$pkg/meta.json"
+{
+  "name": "$GLIBC_ZIP_NAME",
+  "version": "$BUILD_VERSION$suffix-glibc",
+  "arch": "arm64",
+  "abi": "glibc",
+  "libs": {
+    "vulkan_icd": "libvulkan_freedreno.so"
+  }
+}
+EOF
+	cp -f "$lib" "$pkg/libvulkan_freedreno.so"
+	(cd "$pkg" && zip -q -9 -X "$OUT_DIR/$zipname" meta.json libvulkan_freedreno.so)
+	python3 -m zipfile -l "$OUT_DIR/$zipname"
+	echo "guest-runtime driver name: $GLIBC_ZIP_NAME"
+	info "Created $OUT_DIR/$zipname"
 }
 
 run_all

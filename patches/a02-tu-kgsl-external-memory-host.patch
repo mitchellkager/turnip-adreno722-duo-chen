@@ -278,7 +278,7 @@ index 5e91917..fea1a14 100644
        .submitqueue_close = kgsl_submitqueue_close,
        .bo_init = kgsl_bo_init,
        .bo_init_dmabuf = kgsl_bo_init_dmabuf,
-+      .bo_init_userptr = kgsl_bo_init_userptr,
        .bo_export_dmabuf = kgsl_bo_export_dmabuf,
++      .bo_init_userptr = kgsl_bo_init_userptr,
        .bo_map = kgsl_bo_map,
        .bo_allow_dump = kgsl_bo_allow_dump,
