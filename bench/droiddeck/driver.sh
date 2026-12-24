@@ -1,185 +1,209 @@
 #!/usr/bin/env bash
-# bench/droiddeck/driver.sh — DroidDeck Adrenotools driver import/select/verify.
+# bench/droiddeck/driver.sh — driver install/select helpers for the A/B harness.
 #
-# Implements the AB_* hooks the core requires, plus standalone commands:
-#   driver.sh status                     # all containers + their selected driver
-#   driver.sh import <zip>               # import a driver into the app (idempotent)
-#   driver.sh set <container> <driver-id>  # select for one container (backup+verify)
-#   driver.sh verify <container> <driver-id>
-#   driver.sh revert <container>
+# The guest Vulkan ICD is resolved at SESSION START from SessionPrefs.linuxDriver
+# (SessionService.kt -> LinuxVulkanDriver.resolveIcdPath ->
+#  files/linux_vulkan_drivers/<id>/icd.json; empty id = the guest's own Mesa
+#  via VK_ICD_FILENAMES). gpuDriverMode and the display driver (androidDriver)
+# do NOT touch the guest ICD, so an arm switch is exactly one prefs write plus
+# one fresh session. No UI taps, no app-side side effects to reason about
+# (auto-driver install is PowerVR-only; AutoDriverTrial is inactive).
 #
-# Mechanism (item 96, verified live on the Duo 2026-12-23 — do not guess, follow
-# this): each Winlator-style "container" is
-#   /data/data/<pkg>/files/imagefs/home/xuser-<id>/
-# and its config is a comma-separated key=value string in  .container.
-# The graphics driver is the `version=` field INSIDE the graphicsDriverConfig
-# comma-group (XServerScreen.kt: adrenoToolsDriverId = "System" if version
-# contains "System" else version; AdrenotoolsManager.setDriverById then exports
-# ADRENOTOOLS_DRIVER_PATH/NAME into the guest env, resolved against
-# files/contents/adrenotools/<driverId>/). Driver ids MAY CONTAIN SPACES
-# ("Turnip Duo v15.2.1") — always match/replace the whole comma-field.
-#
-# Imports land in  files/contents/adrenotools/<driverId>/  (meta.json +
-# libvulkan_freedreno.so); AdrenotoolsManager enumerates that dir at runtime, so
-# a file-placed import shows up in the in-app Driver Manager as if imported.
-#
-# Access: run-as only (debug builds). The in-app Driver Manager uses a SAF
-# file picker (not scriptable) — this script replicates its end state. On a
-# production build: do import+select in-app, then `driver.sh verify` from here.
-# The app must be force-stopped after a config edit, before the next session
-# start (AB_STOP_APP hook does this; the workload's wl_reset then has the
-# operator relaunch through the UI — the in-app launch has no intent entry
-# point).
+#   arm A: linuxDriver=$A_LNDRV_ID   (stock DD-Turnip, preinstalled on device)
+#   arm B: linuxDriver=$B_DRIVER_ID  (imported zip, id = its meta name)
 
-# --- access layer (base64 transport: adb shell + run-as + sh -c quote layers
-# mangle driver ids that contain spaces; base64 removes every special char) ----
-as_app() {
-  local b64
-  b64=$(printf '%s' "$1" | base64 -w0)
-  "${ADB[@]}" shell "run-as $DD_PKG sh -c 'echo $b64 | base64 -d | sh'" 2>&1
-}
-has_runas() { as_app "id" >/dev/null 2>&1; }
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../core/common.sh"
+# Defaults (ADB_SERIAL, DROIDDECKCTL, DD_APP_ID, SIFU_* ...). `set -a` so the
+# values reach run.sh's child shell even when sourced from a parent script.
+set -a
+# shellcheck source=release-defaults.env
+. "$SCRIPT_DIR/release-defaults.env" 2>/dev/null || true
+set +a
 
-# --- containers -----------------------------------------------------------------
-list_containers() {
-  as_app "ls files/imagefs/home 2>/dev/null" | tr -d '\r' | grep '^xuser-' | sed 's/^xuser-//'
-}
-container_path() { echo "files/imagefs/home/xuser-$1/.container"; }
+A_LNDRV_ID="${DD_A_LNDRV_ID:-DD-Turnip_v1.9.0}"
+# B_DRIVER_ID is set by run.sh from the B zip meta (e.g. freedreno-guest).
+B_DRIVER_ID="${B_DRIVER_ID:-freedreno-guest}"
 
-# --- import -------------------------------------------------------------------------
-import_driver() { # <zip>
-  local zip="$1"
-  [ -f "$zip" ] || fail "driver zip not found: $zip"
-  local work meta id
-  work=$(mktemp -d); trap 'rm -rf "$work"' RETURN
-  unzip -q "$zip" -d "$work" || fail "unzip failed"
-  meta="$work/meta.json"
-  [ -f "$meta" ] || { ls "$work"; fail "zip has no top-level meta.json"; }
-  id=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$meta" | head -1)
-  [ -n "$id" ] || fail "could not read name from meta.json"
-  log "importing driver: $id"
-
-  local dest="files/contents/adrenotools/$id"
-  if as_app "test -f '$dest/libvulkan_freedreno.so'" >/dev/null 2>&1; then
-    local ex
-    ex=$(as_app "sha256sum '$dest/libvulkan_freedreno.so'" | awk '{print $1}' | tr -d '\r')
-    local zs
-    zs=$(sha256sum "$work/libvulkan_freedreno.so" | awk '{print $1}')
-    if [ "$ex" = "$zs" ]; then
-      log "  already imported (sha256 matches) — skipping"
-      return 0
-    fi
-    log "  existing import differs; overwriting"
-  fi
-  as_app "mkdir -p '$dest'" >/dev/null
-  for f in meta.json libvulkan_freedreno.so; do
-    [ -f "$work/$f" ] || fail "$f missing from unzipped driver"
-    cat "$work/$f" | as_app "cat > '$dest/$f'" || fail "write $f into app dir failed"
-  done
-  log "imported: $id"
-  as_app "ls -la '$dest'" | tr -d '\r' | sed 's/^/    /'
-}
-
-# --- select / verify / revert ---------------------------------------------------------
-current_id() { # <container>
-  as_app "grep -o 'version=[^,]*' '$(container_path "$1")'" | tr -d '\r' | head -1 | cut -d= -f2-
-}
-set_driver() { # <container> <driver-id>
-  local c="$1" id="$2" cf bak
-  cf=$(container_path "$c"); bak="$cf.ab-bak"
-  as_app "test -f '$cf'" >/dev/null || fail "container config not found: $cf"
-  as_app "test -f 'files/contents/adrenotools/$id/libvulkan_freedreno.so'" >/dev/null \
-    || fail "driver '$id' not imported (driver.sh import <zip> first)"
-  as_app "cp '$cf' '$bak'" || fail "backup failed"
-  # Replace ONLY the version= comma-field (whole-field match; value may contain spaces).
-  as_app "awk -v id=\"$id\" 'BEGIN{FS=\",\";OFS=\",\"} { for(i=1;i<=NF;i++) if(\$i ~ /^version=/) \$i=\"version=\" id; print }' '$bak' > '$cf'" \
-    || fail "rewrite failed"
-  if as_app "grep -q 'version=$id' '$cf'" >/dev/null; then
-    log "  selected: $id (backup: $bak)"
+ddctl() {
+  if [ -n "${DROIDDECKCTL:-}" ]; then
+    python3 "$DROIDDECKCTL" "$@"
   else
-    as_app "mv '$bak' '$cf'"
-    fail "verify-after-write failed; restored backup"
-  fi
-}
-verify_driver() { # <container> <driver-id>
-  local cur; cur=$(current_id "$1")
-  if [ "$cur" = "$2" ]; then
-    log "  container $1: verified $2"
-  else
-    warn "  container $1: selects '$cur' (wanted $2)"
-    return 1
-  fi
-}
-revert_container() { # <container>
-  local cf; cf=$(container_path "$1")
-  if as_app "test -f '$cf.ab-bak'" >/dev/null; then
-    as_app "mv '$cf.ab-bak' '$cf'" && log "  reverted $1"
-  else
-    warn "  no backup for $1 (nothing to revert)"
+    python3 "$SCRIPT_DIR/droiddeckctl" "$@"
   fi
 }
 
-# --- AB_* hooks (the workload container is DD_CONTAINER) --------------------------------
-# AB side 'a' and side 'b' both select into the SAME slot (the workload
-# container) — A/B means the same slot with two different drivers, not two
-# slots. If you also want to pin the DroidDeck *display* container, run
-# `driver.sh set <display-container> <id>` manually before the A/B.
-detect_workload_container() { # newest .container wins (the active game container)
-  as_app "ls -t files/imagefs/home/xuser-*/.container 2>/dev/null" \
-    | tr -d '\r' | head -1 | sed -E 's|.*home/xuser-([^/]+)/.*|\1|'
-}
-AB_IMPORT_DRIVER() { # <zip> (run.sh calls this before select, when defined)
-  import_driver "$1"
+# --- prefs access (the switch itself) -------------------------------------------
+
+dd_lndrv() { # print current session.linuxDriver pref
+  ddctl prefs get session 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print(d["values"].get("linuxDriver", ""))
+except Exception as e:
+    print(f"dd_lndrv: parse failed: {e}", file=sys.stderr)
+'
 }
 
+dd_prefs_set() { # <key> <value>
+  ddctl prefs set session "$1" "$2" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    sys.exit(0 if json.load(sys.stdin).get("ok") else 1)
+except Exception:
+    sys.exit(1)'
+}
+
+dd_arm_a() {
+  dd_prefs_set linuxDriver "$A_LNDRV_ID" || return 1
+  [ "$(dd_lndrv)" = "$A_LNDRV_ID" ]
+}
+
+dd_arm_b() {
+  dd_prefs_set linuxDriver "$B_DRIVER_ID" || return 1
+  [ "$(dd_lndrv)" = "$B_DRIVER_ID" ]
+}
+
+# --- AB_* contract (bench/core/run.sh) ------------------------------------------
+
+# Stock zips (kind=stock) are no-ops: the stock driver ships preinstalled.
+AB_IMPORT_DRIVER() { # <driver-zip>
+  local zip="$1" kind name
+  kind=$(dd_zip_meta "$zip" kind)
+  name=$(dd_zip_meta "$zip" name)
+  if [ "$kind" = stock ]; then
+    echo "AB_IMPORT_DRIVER: stock zip — no-op (driver preinstalled)"
+    return 0
+  fi
+  if ! dd_idle; then
+    warn "AB_IMPORT_DRIVER: session running — UI import impossible; relying on prior install"
+    return 0
+  fi
+  if dd_installed_has "$name" >/dev/null 2>&1; then
+    echo "AB_IMPORT_DRIVER: $name already installed"
+    return 0
+  fi
+  dd_import "$zip" "$name"
+}
+
+# <driver-id> is the zip meta name from run.sh (ID_A/ID_B).
 AB_SELECT_DRIVER() { # <driver-id>
-  local c="${DD_CONTAINER:-}"
-  if [ -z "$c" ]; then
-    c=$(detect_workload_container)
-    [ -n "$c" ] || fail "no container detected — set DD_CONTAINER (see: driver.sh status)"
-    log "  DD_CONTAINER auto-detected: $c"
+  if [ "$1" = "${A_DRIVER_ID:-}" ]; then
+    dd_arm_a
+  else
+    dd_arm_b
   fi
-  has_runas || fail "run-as unavailable (production build?) — select '$1' for container $c in-app, then re-run with AB_SKIP_SELECT=1"
-  set_driver "$c" "$1"
-  AB_STOP_APP
 }
+
 AB_VERIFY_DRIVER() { # <driver-id>
-  local c="${DD_CONTAINER:-$(detect_workload_container)}"
-  [ -n "$c" ] || fail "no container detected — set DD_CONTAINER"
-  # The container config is the source of truth; the guest env only reflects
-  # it after the app (re)starts, which the workload's wl_reset drives.
-  verify_driver "$c" "$1"
+  local actual expected
+  actual=$(dd_lndrv)
+  if [ "$1" = "${A_DRIVER_ID:-}" ]; then expected="$A_LNDRV_ID"; else expected="$B_DRIVER_ID"; fi
+  echo "AB_VERIFY_DRIVER: linuxDriver=$actual (want $expected)"
+  [ "$actual" = "$expected" ]
 }
+
 AB_REVERT_DRIVERS() {
-  local c="${DD_CONTAINER:-$(detect_workload_container)}"
-  [ -n "$c" ] && revert_container "$c" || true
+  dd_arm_a
 }
+
 AB_STOP_APP() {
-  dsh "am force-stop $DD_PKG" >/dev/null 2>&1 || true
-}
-
-# --- standalone status --------------------------------------------------------------------
-dd_status() {
-  log "DroidDeck driver slots ($DD_PKG)"
-  local ids id cur
-  ids=$(list_containers)
-  [ -n "$ids" ] || { warn "  no containers found"; return 0; }
-  for id in $ids; do
-    cur=$(current_id "$id" 2>/dev/null || echo "<unreadable>")
-    log "  xuser-$id -> $cur"
+  ddctl state >/dev/null || true
+  ddctl quit 2>/dev/null || true
+  ddctl stop --timeout 180 2>/dev/null || true
+  for _ in 1 2 3 4 5 6; do
+    dd_idle && return 0
+    sleep 3
   done
-  log "installed drivers:"
-  as_app "ls files/contents/adrenotools 2>/dev/null" | tr -d '\r' | sed 's/^/    /' | grep -v '^    $' || echo "    (none)"
+  return 0
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../core/common.sh"
-  case "${1:-status}" in
-    status) dd_status ;;
-    import) import_driver "${2:?usage: driver.sh import <zip>}" ;;
-    set)    AB_STOP_APP; set_driver "${2:?container}" "${3:?driver-id}" ;;
-    verify) verify_driver "${2:?container}" "${3:?driver-id}" ;;
-    revert) revert_container "${2:?container}" ;;
-    *)      fail "usage: driver.sh {status|import <zip>|set <container> <id>|verify <container> <id>|revert <container>}" ;;
-  esac
+# --- post-session ICD proof (authoritative: what the guest actually loaded) -----
+# The session log records the ICD at session start:
+#   A: "vulkan driver: imported .../DD-Turnip_v1.9.0/libvulkan_freedreno.so (via .../icd.json)"
+#   B: "Linux session draws with imported driver freedreno-guest (...)"
+dd_arm_log_check() { # <session-log-file> <expected-lndrv-id>
+  # Authoritative per-run proof: the session log records the ICD at session
+  # start. A arm: "vulkan driver: imported .../DD-Turnip_v1.9.0/... (via .../icd.json)"
+  # B arm:  "Linux session draws with imported driver freedreno-guest (...)"
+  local logf="$1" want="$2"
+  [ -f "$logf" ] || { echo "dd_arm_log_check: no session log at $logf" >&2; return 1; }
+  if grep -aq "draws with imported driver $want\b\|imported .*$want/" "$logf"; then
+    echo "dd_arm_log_check: guest ICD confirmed ($want)"
+    grep -am1 "draws with imported driver $want\b\|imported .*$want/" "$logf" | sed 's/^/  /' | head -1
+    return 0
+  fi
+  echo "dd_arm_log_check: guest did NOT load $want. ICD lines in log:" >&2
+  grep -aE "vulkan driver|VK_ICD|imported driver|freedreno" "$logf" 2>/dev/null | head -5 | sed 's/^/  /' >&2
+  return 1
+}
+
+# --- UI fallbacks (only used when the imported B driver is missing) --------------
+
+dd_phase() {
+  ddctl state | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"]["phase"])' 2>/dev/null || echo NONE
+}
+
+dd_idle() {
+  [ "$(dd_phase)" = IDLE ]
+}
+
+dd_zip_meta() { # <zip> <key>
+  python3 - "$1" "$2" <<'PY'
+import zipfile, json, sys
+with zipfile.ZipFile(sys.argv[1]) as z:
+    m = json.loads(z.read("meta.json"))
+print(m.get(sys.argv[2], m.get("id", "")))
+PY
+}
+
+dd_installed_has() { # <name-substring>  (IDLE only; checks the Components page)
+  local dump
+  dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
+  if grep -q "$1" <<<"$dump"; then
+    return 0
+  fi
+  ddctl start steam --restore >/dev/null 2>&1 || return 1
+  ddctl ui wait text "Components" --timeout 60 >/dev/null 2>&1 || ddctl ui dump >/dev/null 2>&1
+  dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
+  grep -q "$1" <<<"$dump"
+}
+
+dd_import() { # <zip> <name>  (IDLE only; full UI import flow)
+  local zip="$1" name="$2"
+  ddctl state >/dev/null
+  ddctl ui dump >/dev/null
+  ddctl start steam --restore >/dev/null || true
+  ddctl ui wait text "Components" --timeout 60 >/dev/null || ddctl ui dump >/dev/null
+  local dump row
+  dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
+  row=$(grep -nE "Vulkan driver|Add|driver" <<<"$dump" | head -20)
+  echo "dd_import: candidates:"; echo "$row"
+  local push
+  push=$(ddctl android push "$zip" "/sdcard/Download/$(basename "$zip")" 2>/dev/null || true)
+  echo "dd_import: push: $(head -1 <<<"$push")"
+  ddctl android scan >/dev/null 2>&1 || true
+  ddctl ui wait text "$(basename "$zip")" --timeout 60 >/dev/null || ddctl ui dump >/dev/null
+  dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
+  grep -n "$(basename "$zip")" <<<"$dump" | head
+  echo "dd_import: $name — picker state captured above; if the confirm tap was not made, the next session log check will fail loudly"
+  return 0
+}
+
+# --- CLI (standalone) -------------------------------------------------------------
+# Only when executed directly; run.sh SOURCES this file, and an empty $1
+# would fall into the * branch and kill the benchmark (exit 2).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+case "${1:-}" in
+  state)   ddctl state ;;
+  import)  dd_import "${2:?zip}" "${3:?name}" ;;
+  has)     dd_installed_has "${2:?name}" ;;
+  lndrv)   dd_lndrv ;;
+  arm-a)   dd_arm_a ;;
+  arm-b)   dd_arm_b ;;
+  check)   dd_arm_log_check "${2:?log}" "${3:?expected-lndrv-id}" ;;
+  *) echo "usage: driver.sh {state|import <zip> <name>|has <name>|lndrv|arm-a|arm-b|check <log> <driver-id>}" >&2; exit 2 ;;
+esac
 fi

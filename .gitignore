@@ -12,6 +12,12 @@ RELEASE_NOTES.md
 *.profdata
 !profiles/*.profdata
 
+# A/B bench artifacts (large driver zips + per-run results stay local;
+# run.sh's manifest.jsonl records the driver sha256 for provenance)
+bench/droiddeck/drvs/Turnip-Duo-*.zip
+bench/droiddeck/drvs/Turnip-Duo-*.tzst
+bench/droiddeck/results/
+
 # Python cache
 __pycache__/
 *.pyc
