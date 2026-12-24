@@ -124,19 +124,26 @@ AB_STOP_APP() {
 # The session log records the ICD at session start:
 #   A: "vulkan driver: imported .../DD-Turnip_v1.9.0/libvulkan_freedreno.so (via .../icd.json)"
 #   B: "Linux session draws with imported driver freedreno-guest (...)"
-dd_arm_log_check() { # <session-log-file> <expected-lndrv-id>
+dd_arm_log_check() { # <session-log-file-or-bundle-dir> <expected-lndrv-id>
   # Authoritative per-run proof: the session log records the ICD at session
   # start. A arm: "vulkan driver: imported .../DD-Turnip_v1.9.0/... (via .../icd.json)"
   # B arm:  "Linux session draws with imported driver freedreno-guest (...)"
-  local logf="$1" want="$2"
-  [ -f "$logf" ] || { echo "dd_arm_log_check: no session log at $logf" >&2; return 1; }
-  if grep -aq "draws with imported driver $want\b\|imported .*$want/" "$logf"; then
+  # `ddctl logs latest <path>` writes a BUNDLE DIRECTORY (session.log + events.jsonl),
+  # so accept either a file or a directory.
+  local logf="$1" want="$2" file
+  if [ -d "$logf" ]; then
+    file="${logf%/}/session.log"
+  else
+    file="$logf"
+  fi
+  [ -f "$file" ] || { echo "dd_arm_log_check: no session log at $file" >&2; return 1; }
+  if grep -aq "draws with imported driver $want\b\|imported .*$want/" "$file"; then
     echo "dd_arm_log_check: guest ICD confirmed ($want)"
-    grep -am1 "draws with imported driver $want\b\|imported .*$want/" "$logf" | sed 's/^/  /' | head -1
+    grep -am1 "draws with imported driver $want\b\|imported .*$want/" "$file" | sed 's/^/  /' | head -1
     return 0
   fi
   echo "dd_arm_log_check: guest did NOT load $want. ICD lines in log:" >&2
-  grep -aE "vulkan driver|VK_ICD|imported driver|freedreno" "$logf" 2>/dev/null | head -5 | sed 's/^/  /' >&2
+  grep -aE "vulkan driver|VK_ICD|imported driver|freedreno" "$file" 2>/dev/null | head -5 | sed 's/^/  /' >&2
   return 1
 }
 
@@ -159,37 +166,39 @@ print(m.get(sys.argv[2], m.get("id", "")))
 PY
 }
 
-dd_installed_has() { # <name-substring>  (IDLE only; checks the Components page)
-  local dump
+dd_installed_has() { # <name-substring>  (IDLE first; session fallback is last resort)
+  local dump rc
   dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
   if grep -q "$1" <<<"$dump"; then
     return 0
   fi
+  # Fallback: full installed list on the Components page inside a session.
+  # NOTE: ddctl ui wait takes a tag or --match (no "text" subcommand).
   ddctl start steam --restore >/dev/null 2>&1 || return 1
-  ddctl ui wait text "Components" --timeout 60 >/dev/null 2>&1 || ddctl ui dump >/dev/null 2>&1
+  ddctl ui wait --match "Components" --timeout 60 >/dev/null 2>&1 || ddctl ui dump >/dev/null 2>&1
   dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
   grep -q "$1" <<<"$dump"
+  rc=$?
+  # Always leave the device IDLE (owner rule): the fallback started a session.
+  ddctl stop --force >/dev/null 2>&1 || true
+  ddctl wait frames >/dev/null 2>&1 || true
+  return $rc
 }
 
-dd_import() { # <zip> <name>  (IDLE only; full UI import flow)
+dd_import() { # <zip> <name>  (IDLE only)
+  # The launcher imports driver zips from /sdcard/Download via its Components
+  # file picker (LinuxVulkanDriverManager.installDriver(Uri)) — a manual UI
+  # step. ddctl has no push/scan verbs, so push with adb and say so honestly.
   local zip="$1" name="$2"
-  ddctl state >/dev/null
-  ddctl ui dump >/dev/null
-  ddctl start steam --restore >/dev/null || true
-  ddctl ui wait text "Components" --timeout 60 >/dev/null || ddctl ui dump >/dev/null
-  local dump row
-  dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
-  row=$(grep -nE "Vulkan driver|Add|driver" <<<"$dump" | head -20)
-  echo "dd_import: candidates:"; echo "$row"
-  local push
-  push=$(ddctl android push "$zip" "/sdcard/Download/$(basename "$zip")" 2>/dev/null || true)
-  echo "dd_import: push: $(head -1 <<<"$push")"
-  ddctl android scan >/dev/null 2>&1 || true
-  ddctl ui wait text "$(basename "$zip")" --timeout 60 >/dev/null || ddctl ui dump >/dev/null
-  dump=$(ddctl ui dump 2>/dev/null | tail -n +2 || true)
-  grep -n "$(basename "$zip")" <<<"$dump" | head
-  echo "dd_import: $name — picker state captured above; if the confirm tap was not made, the next session log check will fail loudly"
-  return 0
+  ddctl idle >/dev/null 2>&1 || true
+  dsh "mkdir -p /sdcard/Download" 2>/dev/null || true
+  adb -s "$ADB_SERIAL" push "$zip" "/sdcard/Download/$(basename "$zip")" >/dev/null 2>&1
+  if dd_installed_has "$name"; then
+    echo "dd_import: $name already installed"
+    return 0
+  fi
+  echo "dd_import: $name pushed to /sdcard/Download; import it from the launcher Components UI (manual)" >&2
+  return 1
 }
 
 # --- CLI (standalone) -------------------------------------------------------------

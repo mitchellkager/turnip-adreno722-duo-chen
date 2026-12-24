@@ -126,7 +126,7 @@ do_run() { # <side> <id> <zip> <n>
     || fail "slot not serving '$id' after select — aborting before a bogus measurement"
 
   log "reset (interactive: operator brings the workload to its fixed start state)"
-  wl_reset "$tdir"
+  wl_reset "$tdir" || fail "wl_reset failed ($id) — aborting before a bogus measurement"
 
   wl_env
   wl_start "$tdir" > "$tdir/workload-stdout.log" 2>&1 &

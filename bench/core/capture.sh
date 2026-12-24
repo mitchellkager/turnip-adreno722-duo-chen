@@ -36,9 +36,12 @@ start_sampler() { # <rundir>
   [ -n "${SAM_BUSY:-}" ] && devcmd+="; r ${SAM_BUSY} B"
   [ -n "${SAM_CLK:-}" ]  && devcmd+="; r ${SAM_CLK} C"
   [ -n "${SAM_TEMP:-}" ] && devcmd+="; r ${SAM_TEMP} T"
-  (
+  # NOTE: the loop must run inside a function — `local` at subshell top level
+  # is a bash error and kills the sampler instantly (no sample.jsonl at all).
+  _sampler_loop() {
+    local out tag v busy clk temp
     while :; do
-      local out tag v busy=NA clk=NA temp=NA
+      busy=NA clk=NA temp=NA
       out=$(dsh "$devcmd" 2>/dev/null | tr -d '\r')
       while IFS='|' read -r tag v; do
         case $tag in B) busy=$v ;; C) clk=$v ;; T) temp=$v ;; esac
@@ -50,6 +53,9 @@ start_sampler() { # <rundir>
         "$(date +%s)" "$busy" "$clk" "$temp" >> "$dir/sample.jsonl"
       sleep "$GPU_SAMPLE_INTERVAL"
     done
+  }
+  (
+    _sampler_loop
   ) &
   SAMPLE_PID=$!
   log "GPU sampler started (interval ${GPU_SAMPLE_INTERVAL}s, busy=${SAM_BUSY:-none} clk=${SAM_CLK:-none} temp=${SAM_TEMP:-none})"
