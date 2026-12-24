@@ -8,52 +8,51 @@ GPU_SAMPLE_INTERVAL="${AB_GPU_SAMPLE_INTERVAL:-1}"
 # --- GPU sampling ---------------------------------------------------------------
 # Adreno/Qualcomm paths are *probed* on the device, not assumed; what is not
 # readable comes back as NA and stats.py ignores NA.
-_gpu_probe() { # writes device-readable file paths into global SAM_FILES
-  SAM_FILES=()
+_gpu_probe() { # sets SAM_BUSY / SAM_CLK / SAM_TEMP (device-readable file paths)
+  SAM_BUSY=""; SAM_CLK=""; SAM_TEMP=""
+  local p
   for p in /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage \
            /sys/class/kgsl/kgsl-3d0/gpu_busy_percent; do
-    if dsh "test -r $p" 2>/dev/null; then SAM_FILES+=("$p"); break; fi
+    if dsh "test -r $p" 2>/dev/null; then SAM_BUSY="$p"; break; fi
   done
-  for p in /sys/class/kgsl/kgsl-3d0/gpuclk; do
-    if dsh "test -r $p" 2>/dev/null; then SAM_FILES+=("$p"); break; fi
-  done
+  p=/sys/class/kgsl/kgsl-3d0/gpuclk
+  if dsh "test -r $p" 2>/dev/null; then SAM_CLK="$p"; fi
   # NB: head/grep early-exit + pipefail + set -e kills the script (SIGPIPE)
   # unless the assignment is masked by `local` on one line.
   local z
   local z_=$(dsh 'for t in /sys/class/thermal/thermal_zone*/type; do [ "$(cat $t 2>/dev/null)" = gpu ] && echo ${t%/type}/temp; done' 2>/dev/null | tr -d '\r' | head -1)
   z=$z_
-  [ -n "$z" ] && SAM_FILES+=("$z")
+  [ -n "$z" ] && SAM_TEMP="$z"
   return 0
 }
 
 start_sampler() { # <rundir>
   local dir="$1"
   _gpu_probe
+  # One round-trip per sample; the device-side one-liner TAGS each value
+  # (B/C/T) so host parsing never depends on column order — the busy file
+  # reads "NN %" here, which broke the old positional split (gpu_clk_khz="%").
+  local devcmd='r(){ local v; v=$(cat "$1" 2>/dev/null | head -1); [ -n "$v" ] || v=NA; printf "%s|%s\n" "$2" "$v"; }'
+  [ -n "${SAM_BUSY:-}" ] && devcmd+="; r ${SAM_BUSY} B"
+  [ -n "${SAM_CLK:-}" ]  && devcmd+="; r ${SAM_CLK} C"
+  [ -n "${SAM_TEMP:-}" ] && devcmd+="; r ${SAM_TEMP} T"
   (
     while :; do
-      local vals
-      if [ "${#SAM_FILES[@]}" -gt 0 ]; then
-        # one round-trip, values in order, NA on any read failure
-        vals=$(dsh "for f in ${SAM_FILES[*]}; do cat \$f 2>/dev/null || echo NA; done" 2>/dev/null | tr -d '\r')
-      else
-        vals="NA NA NA"
-      fi
-      local i=1 busy=NA clk=NA temp=NA
-      for v in $vals; do
-        case $i in
-          1) busy=$v ;;
-          2) clk=$v ;;
-          3) temp=$v ;;
-        esac
-        i=$((i + 1))
-      done
+      local out tag v busy=NA clk=NA temp=NA
+      out=$(dsh "$devcmd" 2>/dev/null | tr -d '\r')
+      while IFS='|' read -r tag v; do
+        case $tag in B) busy=$v ;; C) clk=$v ;; T) temp=$v ;; esac
+      done <<<"$out"
+      busy=${busy%%[!0-9]*}; [ -n "$busy" ] || busy=NA
+      clk=${clk%%[!0-9]*};  [ -n "$clk" ]  || clk=NA
+      temp=${temp%%[!0-9]*}; [ -n "$temp" ] || temp=NA
       printf '{"t":%s,"gpu_busy_pct":"%s","gpu_clk_khz":"%s","gpu_temp_c":"%s"}\n' \
         "$(date +%s)" "$busy" "$clk" "$temp" >> "$dir/sample.jsonl"
       sleep "$GPU_SAMPLE_INTERVAL"
     done
   ) &
   SAMPLE_PID=$!
-  log "GPU sampler started (interval ${GPU_SAMPLE_INTERVAL}s, files: ${SAM_FILES[*]:-none})"
+  log "GPU sampler started (interval ${GPU_SAMPLE_INTERVAL}s, busy=${SAM_BUSY:-none} clk=${SAM_CLK:-none} temp=${SAM_TEMP:-none})"
 }
 
 stop_sampler() { # <rundir>

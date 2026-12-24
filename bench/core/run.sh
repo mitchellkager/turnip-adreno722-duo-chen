@@ -73,6 +73,7 @@ ID_B=$(sed -n 1p <<<"$META_B"); VER_B=$(sed -n 2p <<<"$META_B")
 [ -n "$ID_A" ] && [ -n "$ID_B" ] || fail "cannot read meta.json name from driver zips"
 [ "$ID_A" != "$ID_B" ] || fail "driver A and B are the same id ($ID_A) — nothing to A/B"
 
+mkdir -p "$(dirname "$RUN_DIR")"
 RUN_DIR="$(cd "$(dirname "$RUN_DIR")" && pwd)/$(basename "$RUN_DIR")"
 OUT="$RUN_DIR/out"; mkdir -p "$OUT"
 WORKLOAD_NAME="${AB_WORKLOAD_NAME:-$(basename "$WORKLOAD" .sh)}"
