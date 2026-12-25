@@ -266,28 +266,60 @@ int main(int argc, char **argv) {
       .pQueuePriorities = &prio,
   };
   static uint32_t features[64]; /* zeroed VkPhysicalDeviceFeatures */
-  const char *devexts[256];
+  const char *devexts[256]; /* cap: what createDevice enables */
   int ndevexts = 0;
+  char *ext_all = NULL; /* full advertised list, malloc'd */
   if (strcmp(variant, "exts") == 0 || strcmp(variant, "features+exts") == 0) {
-    uint32_t ecount = 256;
-    char extnames[256 * 256];
-    /* VkExtensionProperties = { char name[256]; } */
+    /* Two-call protocol (count, then fill): the guest may advertise >256
+     * extensions and a fixed 256-slot buffer silently swallows them. */
+    uint32_t ecount = 0;
     r = ((VkResult (*)(VkPhysicalDevice, const char *, uint32_t *, void *))
              dlsym(vul, "vkEnumerateDeviceExtensionProperties"))(
-        devs[0], NULL, &ecount, extnames);
-    if (r == VK_SUCCESS && ecount < 256) {
-      for (uint32_t i = 0; i < ecount; i++) {
-        const char *nm = extnames + (size_t)i * 256;
-        if (strstr(nm, "surface") != NULL ||
-            strcmp(nm, "VK_EXT_external_memory_host") == 0) {
-          continue;
-        }
-        devexts[ndevexts++] = nm;
-      }
-      printf("vkprobe:   enabling %d device extensions\n", ndevexts);
-    } else {
-      fprintf(stderr, "vkprobe: enumerateDeviceExtensionProperties r=%d\n", r);
+        devs[0], NULL, &ecount, NULL);
+    if (r != VK_SUCCESS) {
+      fprintf(stderr, "vkprobe: ext count call r=%d\n", r);
+      destroyInstance(inst, NULL);
+      return 7;
     }
+    if (ecount > 8192) {
+      fprintf(stderr, "vkprobe: absurd ext count %u, refusing\n", ecount);
+      destroyInstance(inst, NULL);
+      return 7;
+    }
+    printf("vkprobe: device extension count=%u\n", ecount);
+    /* Guest ICD (mesa runtime) fills VkExtensionProperties =
+     * { char extensionName[256]; uint32_t specVersion; } — 260-byte stride
+     * (mesa header, not the 256-byte KHR one). Verified empirically on a
+     * mesa host ICD: names land at offsets 0, 260, 520, ... */
+    ext_all = (char *)calloc(ecount ? ecount : 1, 260);
+    if (!ext_all) {
+      destroyInstance(inst, NULL);
+      return 7;
+    }
+    uint32_t got = ecount;
+    r = ((VkResult (*)(VkPhysicalDevice, const char *, uint32_t *, void *))
+             dlsym(vul, "vkEnumerateDeviceExtensionProperties"))(
+        devs[0], NULL, &got, ext_all);
+    if (r != VK_SUCCESS) {
+      fprintf(stderr, "vkprobe: ext fill call r=%d (got=%u)\n", r, got);
+      destroyInstance(inst, NULL);
+      return 7;
+    }
+    for (uint32_t i = 0; i < got; i++) {
+      const char *nm = ext_all + (size_t)i * 260;
+      uint32_t rev; memcpy(&rev, ext_all + (size_t)i * 260 + 256, 4);
+      printf("vkprobe: ext %u: %s (spec %u)\n", i, nm, rev);
+    }
+    for (uint32_t i = 0; i < got && ndevexts < 256; i++) {
+      const char *nm = ext_all + (size_t)i * 260;
+      if (strstr(nm, "surface") != NULL ||
+          strcmp(nm, "VK_EXT_external_memory_host") == 0) {
+        continue;
+      }
+      devexts[ndevexts++] = nm;
+    }
+    printf("vkprobe:   enabling %d device extensions (of %u advertised)\n",
+           ndevexts, got);
   }
   VkDeviceCreateInfo dci = {
       .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
@@ -311,6 +343,16 @@ int main(int argc, char **argv) {
     return 8;
   }
   step("S9 device created");
+
+  /* The exts variants exist only to enumerate + prove S8/S9; the X11 section
+   * (S10+) segfaults on the non-XCB guest libX11 (probe-side artifact, see
+   * crash-analysis), so exit clean right after S9. */
+  if (strcmp(variant, "exts") == 0 || strcmp(variant, "features+exts") == 0) {
+    free(ext_all);
+    destroyInstance(inst, NULL);
+    step("DONE — exts variant: full init path + enumeration passed");
+    return 0;
+  }
 
   /* X11 side: does the display even connect, and can we make an xlib surface? */
   step("S10 XOpenDisplay");
