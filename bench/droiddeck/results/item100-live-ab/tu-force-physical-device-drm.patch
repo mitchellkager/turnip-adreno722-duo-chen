@@ -1,0 +1,35 @@
+# Fallback patch: force VK_EXT_physical_device_drm on the host KGSL node (item-100 / item-99 WSI delta)
+
+# Target tree: gurnard/turnip_workdir/mesa (upstream mesa @ dbfb907, src/freedreno/vulkan/ layout)
+# Apply: git apply tu-force-physical-device-drm.patch
+# Enable at runtime: TU_FORCE_PHYS_DEV_DRM=1 (default OFF - build is behaviour-identical without it)
+# Status: prepared 2026-12-24, NOT applied; rebuild decision held per coordinator (item-100 hold).
+
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -395,7 +395,11 @@
+       .EXT_mutable_descriptor_type = true,
+       .EXT_nested_command_buffer = true,
+       .EXT_non_seamless_cube_map = true,
+-      .EXT_physical_device_drm = !is_kgsl(device->instance),
++      /* DroidDeck guest fallback (TU_FORCE_PHYS_DEV_DRM=1): the guest's only
++       * GPU node is the host KGSL node, and stock DD-Turnip advertises
++       * VK_EXT_physical_device_drm there (item-100/99 WSI delta). */
++      .EXT_physical_device_drm = !is_kgsl(device->instance) ||
++                                 debug_get_bool_option("TU_FORCE_PHYS_DEV_DRM", false),
+       .EXT_pipeline_creation_cache_control = true,
+       .EXT_pipeline_creation_feedback = true,
+       .EXT_pipeline_robustness = true,
+@@ -3099,8 +3103,10 @@
+    if (physical_device->instance->vk.trace_mode & VK_TRACE_MODE_RMV)
+       tu_memory_trace_init(device);
+ 
+-   /* kgsl is not a drm device: */
+-   if (!is_kgsl(physical_device->instance) && (device->fd >= 0))
++   /* kgsl is not a drm device (TU_FORCE_PHYS_DEV_DRM=1 overrides: DroidDeck
++    * guest fallback, so the DRM fd path is available on the host KGSL node): */
++   if ((!is_kgsl(physical_device->instance) ||
++        debug_get_bool_option("TU_FORCE_PHYS_DEV_DRM", false)) && (device->fd >= 0))
+       vk_device_set_drm_fd(&device->vk, device->fd);
+ 
+    struct tu6_global *global = NULL;
