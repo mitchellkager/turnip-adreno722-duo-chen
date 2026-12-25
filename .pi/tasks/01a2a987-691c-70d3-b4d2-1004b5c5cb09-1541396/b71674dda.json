@@ -1,0 +1,29 @@
+{
+  "id": "b71674dda",
+  "name": "Sifu download watch",
+  "command": "bash /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/evidence/item100-live-ab/watch-sifu-download.sh",
+  "description": "Poll DroidDeck guest every 90s until Sifu depots installed or Sifu focused (pending launch completes); exits 0 with REASON line",
+  "status": "completed",
+  "outputPath": ".pi/tasks/01a2a987-691c-70d3-b4d2-1004b5c5cb09-1541396/b71674dda.output",
+  "cwd": "/home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo",
+  "startTime": 1798145645233,
+  "endTime": 1798147700271,
+  "exitCode": 0,
+  "signal": null,
+  "pid": 1584985,
+  "bytesWritten": 1852,
+  "isAgent": false,
+  "surviveReload": false,
+  "notified": true,
+  "notifyOnCompletion": true,
+  "triggerOnCompletion": true,
+  "timeoutSeconds": 14400,
+  "shellPolicy": {
+    "policy": "inherit",
+    "executable": "/bin/bash",
+    "argvPrefix": [
+      "-c"
+    ],
+    "dialect": "bash"
+  }
+}

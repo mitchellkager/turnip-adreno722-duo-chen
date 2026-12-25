@@ -1,0 +1,54 @@
+[[32mab[0m] logcat capture -> /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck/results/sifu-scene-20261224-133029/out/logcat.log
+[[32mab[0m] === run 1/5 side=a driver='DD-Turnip_v1.9.0-stock' ===
+[[32mab[0m] reset (interactive: operator brings the workload to its fixed start state)
+wl_reset: session phase=IDLE
+wl_reset: launching Sifu (2138710)
+{
+  "appId": "2138710",
+  "command": "launch",
+  "deviceSerial": "127.0.0.1:15557",
+  "focus": {
+    "baselayerAppIds": [
+      413091,
+      2138710,
+      769
+    ],
+    "focusableApps": [
+      769,
+      2138710
+    ],
+    "focusedApp": 2138710,
+    "focusedWindow": 23068673,
+    "seq": 11,
+    "t": 1798147872215
+  },
+  "ok": true
+}
+wl_gate: only 27 distinct colours in centre box — blank screen?
+[[33mab[0m] run 1/5 side=a GATE FAILED
+[[32mab[0m] GPU sampler started (interval 1s, files: /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/kgsl/kgsl-3d0/gpuclk)
+[[32mab[0m] GPU sampler stopped: 52 samples in /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck/results/sifu-scene-20261224-133029/out/r1_a/sample.jsonl
+[[33mab[0m] SF: no display found in --latency output
+pacing: {
+  "deviceSerial": "127.0.0.1:15557",
+  "error": {
+    "code": "NO_FRAMES",
+    "message": "No DroidDeck layer drew during the capture: is a session on screen?"
+  },
+  "ok": false
+}
+wl_collect: done
+[[32mab[0m] run 1/5 side=a done (gate=fail); cooldown 45s
+[[32mab[0m] === run 1/5 side=b driver='freedreno-guest' ===
+import: freedreno-guest already installed — skipping
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+<string>:3: FutureWarning: Possible nested set at position 17
+AB_IMPORT_DRIVER: driver selected but state check failed
+[[31mab[0m] import failed (freedreno-guest)
+BENCH_EXIT=1

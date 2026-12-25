@@ -1,0 +1,28 @@
+{
+  "id": "bfefb67ef",
+  "name": "Steam UI load watch",
+  "command": "cd /tmp/dd && i=0; while [ $i -lt 40 ]; do i=$((i+1)); ADB_SERIAL=127.0.0.1:15557 timeout 90 python3 DroidDeck/tools/droiddeckctl screenshot --out /tmp/dd/watch/$i.png >/dev/null 2>&1; ADB_SERIAL=127.0.0.1:15557 timeout 60 python3 DroidDeck/tools/droiddeckctl state 2>/dev/null | python3 -c \"\nimport json,sys\nlines=sys.stdin.read().split('\\n',1)\ntry:\n    d=json.loads(lines[1]); s=d['session']\n    print(f'phase={s[\\\"phase\\\"]} firstFrame={s[\\\"firstFrame\\\"]} running={s[\\\"running\\\"]}')\nexcept Exception as e:\n    print('state-read-failed', e)\n\" >> /tmp/dd/watch/log.txt 2>&1; echo \"--- iter $i done $(date +%H:%M:%S)\" >> /tmp/dd/watch/log.txt; sleep 60; done; echo \"watcher finished after $i iterations\" >> /tmp/dd/watch/log.txt",
+  "status": "completed",
+  "outputPath": ".pi/tasks/01a2a987-691c-70d3-b4d2-1004b5c5cb09-1541396/bfefb67ef.output",
+  "cwd": "/home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo",
+  "startTime": 1798141389091,
+  "endTime": 1798143905025,
+  "exitCode": 0,
+  "signal": null,
+  "pid": 1547988,
+  "bytesWritten": 0,
+  "isAgent": false,
+  "surviveReload": false,
+  "notified": true,
+  "notifyOnCompletion": true,
+  "triggerOnCompletion": true,
+  "timeoutSeconds": 2700,
+  "shellPolicy": {
+    "policy": "inherit",
+    "executable": "/bin/bash",
+    "argvPrefix": [
+      "-c"
+    ],
+    "dialect": "bash"
+  }
+}

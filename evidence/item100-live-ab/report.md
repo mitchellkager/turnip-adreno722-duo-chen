@@ -26,3 +26,26 @@ Prefs verified on disk at end of work: `linuxDriver=DD-Turnip_v1.9.0` (stock). T
 1. **B driver crash (blocks the A/B comparison)** — guest SIGSEGV at session start under freedreno-guest v9.9-glibc. Needs the driver-side worker; the launcher/guest log bundle for a crashed session is the next evidence to pull.
 2. **Sifu fresh-boot load hang** — 15:39 run: fresh session hung on `LOADING` > 10 min (screenshot in `sifu-scene-20261224-153909/out/r1_a/screenshot.png`); same scene reached fine the afternoon. One-off vs. post-B-crash guest state: unknown, retest when device is back.
 3. **Harness** — fixed in `bdf10be` + `a7ed650`: (a) sampler `local` at subshell top level killed it; (b) `dd_arm_log_check` tested the log *directory* with `-f` → every gate false-failed; (c) invalid `ddctl` verbs masked by `|| true`; (d) sampler loop died on the first transient adb failure under `set -euo pipefail`. The 14:54 A numbers above are valid (scene provably live) despite (a)–(c); a clean re-run (samples + gate + B behavior) needs the device back.
+
+## 2026-12-24 (evening): bench title changed — Sifu off the critical path
+
+Owner decision (via coordinator): Sifu (2138710, 32.5GB) is dropped from the
+follow-up pass; the owner installed two lighter titles on the re-provisioned
+Duo, and the harness now runs those:
+
+- **Art of Rally (Steam 550320)** — primary bench title
+- **BALL X PIT (Steam 2062430)** — fallback if the primary fails to launch
+
+Both app IDs verified against the official Steam store API (2026-12-24).
+
+Harness changes: new game-agnostic workload `bench/droiddeck/workloads/light-scene.sh`
+(same fresh-session arm switch, same ICD-proof gate + non-static-scene
+screenshot gate, same 60 s window / GPU sampler / SF / pacing / gfxinfo
+capture; records `game_app_id` per run in `extra.jsonl` + `metrics.csv`).
+`run-item100-followup.sh` and `run-sifu-ab.sh` (default) now use it;
+`workloads/sifu-scene.sh` is kept for the later heavy-title pass.
+
+**Scope note for the numbers:** these lighter titles give a fast-iteration
+A/B of the two driver arms, NOT the definitive Sifu perf comparison. The
+14:54 / 15:39 Sifu rows above remain Sifu-only history; Sifu can still be
+re-downloaded later if the owner wants the heavy-title numbers.

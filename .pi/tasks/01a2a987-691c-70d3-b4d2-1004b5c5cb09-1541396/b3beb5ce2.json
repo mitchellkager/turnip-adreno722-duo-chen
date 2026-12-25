@@ -1,0 +1,28 @@
+{
+  "id": "b3beb5ce2",
+  "name": "smoke wl_reset sifu",
+  "command": "cd /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck && mkdir -p /tmp/dd/smoke && ADB_SERIAL=127.0.0.1:15557 bash workloads/sifu-scene.sh reset /tmp/dd/smoke 2>&1; echo \"EXIT=$?\"",
+  "status": "completed",
+  "outputPath": ".pi/tasks/01a2a987-691c-70d3-b4d2-1004b5c5cb09-1541396/b3beb5ce2.output",
+  "cwd": "/home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo",
+  "startTime": 1798143864563,
+  "endTime": 1798144795699,
+  "exitCode": 0,
+  "signal": null,
+  "pid": 1567177,
+  "bytesWritten": 373,
+  "isAgent": false,
+  "surviveReload": false,
+  "notified": true,
+  "notifyOnCompletion": true,
+  "triggerOnCompletion": true,
+  "timeoutSeconds": 2400,
+  "shellPolicy": {
+    "policy": "inherit",
+    "executable": "/bin/bash",
+    "argvPrefix": [
+      "-c"
+    ],
+    "dialect": "bash"
+  }
+}

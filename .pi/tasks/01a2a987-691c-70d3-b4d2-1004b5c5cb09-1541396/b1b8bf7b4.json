@@ -1,0 +1,29 @@
+{
+  "id": "b1b8bf7b4",
+  "name": "Sifu A/B dry-run (fixed harness)",
+  "command": "cd /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo && export ADB_SERIAL=127.0.0.1:15557 DROIDDECKCTL=/home/mkager/dd/DroidDeck/tools/droiddeckctl && RUNS=1 bash bench/droiddeck/run-sifu-ab.sh 2>&1 | tee /tmp/dd/dryrun-$(date +%H%M).log",
+  "description": "RUNS=1 A/B dry-run on Duo with fixed harness: r1_a stock DD-Turnip (measure), r1_b freedreno-guest (expect clean crash abort). Restores stock at end (--revert-after).",
+  "status": "completed",
+  "outputPath": ".pi/tasks/01a2a987-691c-70d3-b4d2-1004b5c5cb09-1541396/b1b8bf7b4.output",
+  "cwd": "/home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo",
+  "startTime": 1798155549185,
+  "endTime": 1798157078935,
+  "exitCode": 0,
+  "signal": null,
+  "pid": 1683011,
+  "bytesWritten": 6498,
+  "isAgent": false,
+  "surviveReload": false,
+  "notified": true,
+  "notifyOnCompletion": true,
+  "triggerOnCompletion": true,
+  "timeoutSeconds": 3600,
+  "shellPolicy": {
+    "policy": "inherit",
+    "executable": "/bin/bash",
+    "argvPrefix": [
+      "-c"
+    ],
+    "dialect": "bash"
+  }
+}

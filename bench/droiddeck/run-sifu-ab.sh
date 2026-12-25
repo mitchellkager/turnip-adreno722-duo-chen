@@ -12,6 +12,12 @@
 # Usage:
 #   run-sifu-ab.sh                # 5 runs per arm, ~2-4 h on the Duo
 #   RUNS=2 RUN_DIR=... run-sifu-ab.sh
+#   WORKLOAD=workloads/sifu-scene.sh run-sifu-ab.sh   # heavy-title pass
+#
+# Default workload is light-scene.sh (Art of Rally 550320, BALL X PIT 2062430
+# fallback) — the owner installed those two light titles on the re-provisioned
+# Duo and Sifu (2138710) is not installed; sifu-scene.sh stays for the later
+# heavy-title pass once Sifu is re-downloaded.
 #
 # Requires the Duo reachable via the managed tunnel: ADB_SERIAL=127.0.0.1:15557
 # (gleen's duo-adb.service; do NOT spawn your own ssh tunnels).
@@ -36,9 +42,10 @@ for f in AB_IMPORT_DRIVER AB_SELECT_DRIVER AB_VERIFY_DRIVER AB_REVERT_DRIVERS AB
 done
 
 RUNS="${RUNS:-5}"
-RUN_DIR="${RUN_DIR:-$HERE/results/sifu-scene-$(date +%Y%m%d-%H%M%S)}"
+WORKLOAD="${WORKLOAD:-light-scene.sh}"
+RUN_DIR="${RUN_DIR:-$HERE/results/${WORKLOAD%.sh}-$(date +%Y%m%d-%H%M%S)}"
 exec bash "$CORE/run.sh" \
-  --workload "$HERE/workloads/sifu-scene.sh" \
+  --workload "$HERE/workloads/$WORKLOAD" \
   --run-dir "$RUN_DIR" \
   --driver-a "$DRIVER_A_ZIP" \
   --driver-b "$DRIVER_B_ZIP" \

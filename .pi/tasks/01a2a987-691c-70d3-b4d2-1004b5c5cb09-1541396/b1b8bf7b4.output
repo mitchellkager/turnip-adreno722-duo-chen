@@ -1,0 +1,106 @@
+[[32mab[0m] logcat capture -> /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck/results/sifu-scene-20261224-153909/out/logcat.log
+[[32mab[0m] === run 1/1 side=a driver='DD-Turnip_v1.9.0-stock' ===
+AB_IMPORT_DRIVER: stock zip — no-op (driver preinstalled)
+AB_VERIFY_DRIVER: linuxDriver=DD-Turnip_v1.9.0 (want DD-Turnip_v1.9.0)
+[[32mab[0m] reset (interactive: operator brings the workload to its fixed start state)
+Resolved ADB serial: 127.0.0.1:15557
+wl_reset: session phase=FAILED
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+wl_reset: launching Sifu (2138710)
+Resolved ADB serial: 127.0.0.1:15557
+{
+  "appId": "2138710",
+  "command": "launch",
+  "deviceSerial": "127.0.0.1:15557",
+  "focus": {
+    "baselayerAppIds": [
+      413091,
+      2138710,
+      769
+    ],
+    "focusableApps": [
+      769,
+      2138710
+    ],
+    "focusedApp": 2138710,
+    "focusedWindow": 23068673,
+    "seq": 9,
+    "t": 1798155617890
+  },
+  "ok": true
+}
+Resolved ADB serial: 127.0.0.1:15557
+dd_arm_log_check: guest ICD confirmed (DD-Turnip_v1.9.0)
+  == vulkan driver: imported /data/user/0/com.droiddeck.launcher/files/linux_vulkan_drivers/DD-Turnip_v1.9.0/libvulkan_freedreno.so (via /data/user/0/com.droiddeck.launcher/files/linux_vulkan_drivers/DD-Turnip_v1.9.0/icd.json)
+wl_gate: attempt 1: 23 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 2: 29 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 3: 49 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 4: 44 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 5: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 6: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 7: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 8: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 9: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 10: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 11: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 12: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 13: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 14: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 15: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 16: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 17: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 18: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 19: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 20: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 21: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 22: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 23: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 24: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 25: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 26: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 27: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 28: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 29: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 30: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 31: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 32: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 33: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 34: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 35: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 36: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 37: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 38: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 39: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 40: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 41: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 42: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 43: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 44: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 45: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 46: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 47: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 48: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 49: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 50: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 51: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 52: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 53: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 54: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 55: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 56: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 57: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 58: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 59: 54 colours — still on the load screen, retrying in 10s
+wl_gate: attempt 60: 54 colours — still on the load screen, retrying in 10s
+wl_gate: timed out waiting for the scene (54 colours on the last shot)
+[[33mab[0m] run 1/1 side=a GATE FAILED
+[[32mab[0m] GPU sampler started (interval 1s, busy=none clk=none temp=none)
+[[33mab[0m] no samples captured
+[[33mab[0m] SF: no display found in --latency output

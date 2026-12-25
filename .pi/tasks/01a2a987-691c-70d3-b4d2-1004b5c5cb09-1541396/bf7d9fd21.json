@@ -1,0 +1,29 @@
+{
+  "id": "bf7d9fd21",
+  "name": "Sifu boot map",
+  "command": "bash /tmp/dd/map-boot.sh 2>&1; echo \"MAP_EXIT=$?\"",
+  "description": "Map Sifu boot sequence: fresh steam session, launch, 30 timed screenshots (20s apart)",
+  "status": "completed",
+  "outputPath": ".pi/tasks/01a2a987-691c-70d3-b4d2-1004b5c5cb09-1541396/bf7d9fd21.output",
+  "cwd": "/home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo",
+  "startTime": 1798148222363,
+  "endTime": 1798149078916,
+  "exitCode": 0,
+  "signal": null,
+  "pid": 1602571,
+  "bytesWritten": 1548,
+  "isAgent": false,
+  "surviveReload": false,
+  "notified": true,
+  "notifyOnCompletion": true,
+  "triggerOnCompletion": true,
+  "timeoutSeconds": 1500,
+  "shellPolicy": {
+    "policy": "inherit",
+    "executable": "/bin/bash",
+    "argvPrefix": [
+      "-c"
+    ],
+    "dialect": "bash"
+  }
+}

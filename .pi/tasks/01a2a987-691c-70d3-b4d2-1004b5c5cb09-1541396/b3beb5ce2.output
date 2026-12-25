@@ -1,0 +1,13 @@
+wl_reset: session phase=READY
+wl_reset: launching Sifu (2138710)
+{
+  "deviceSerial": "127.0.0.1:15557",
+  "error": {
+    "code": "TIMEOUT",
+    "message": "Timed out waiting for app 2138710 to have focus; phase READY, focused app 769"
+  },
+  "ok": false
+}
+wl_reset: Sifu launch failed
+workloads/sifu-scene.sh: line 134: unexpected EOF while looking for matching `"'
+EXIT=1

@@ -1,0 +1,156 @@
+[[32mab[0m] logcat capture -> /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck/results/sifu-scene-20261224-145447/out/logcat.log
+[[32mab[0m] === run 1/5 side=a driver='DD-Turnip_v1.9.0-stock' ===
+AB_IMPORT_DRIVER: stock zip — no-op (driver preinstalled)
+AB_VERIFY_DRIVER: linuxDriver=DD-Turnip_v1.9.0 (want DD-Turnip_v1.9.0)
+[[32mab[0m] reset (interactive: operator brings the workload to its fixed start state)
+Resolved ADB serial: 127.0.0.1:15557
+wl_reset: session phase=IDLE
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+wl_reset: launching Sifu (2138710)
+Resolved ADB serial: 127.0.0.1:15557
+{
+  "appId": "2138710",
+  "command": "launch",
+  "deviceSerial": "127.0.0.1:15557",
+  "focus": {
+    "baselayerAppIds": [
+      413091,
+      2138710,
+      769
+    ],
+    "focusableApps": [
+      769,
+      2138710
+    ],
+    "focusedApp": 2138710,
+    "focusedWindow": 23068673,
+    "seq": 10,
+    "t": 1798152928197
+  },
+  "ok": true
+}
+Resolved ADB serial: 127.0.0.1:15557
+dd_arm_log_check: no session log at /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck/results/sifu-scene-20261224-145447/out/r1_a/session-icd.log
+[[33mab[0m] run 1/5 side=a GATE FAILED
+[[32mab[0m] GPU sampler started (interval 1s, busy=/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage clk=/sys/class/kgsl/kgsl-3d0/gpuclk temp=none)
+[[33mab[0m] no samples captured
+[[33mab[0m] SF: no display found in --latency output
+pacing: {
+  "cadenceMs": 24,
+  "command": "pacing",
+  "deviceSerial": "127.0.0.1:15557",
+  "fpsOnScreen": 37.6,
+  "frames": 194,
+  "layers": [
+    "droiddeck_wayland_game"
+  ],
+  "offCadence": 84,
+  "offCadencePercent": 43.3,
+  "ok": true,
+  "presentToPresentMs": {
+    "16": 33,
+    "24": 103,
+    "25": 7,
+    "33": 31,
+    "42": 11,
+    "50": 3,
+    "74": 1,
+    "8": 5
+  },
+  "refreshRates": [
+    120
+  ],
+  "seconds": 5.2
+}
+wl_collect: done
+{
+  "appId": 2138710,
+  "deviceSerial": "127.0.0.1:15557",
+  "ok": true,
+  "remaining": [],
+  "steps": [
+    "client"
+  ]
+}
+{
+  "agent": {
+    "commands": true,
+    "guest": false,
+    "guestFocus": false
+  },
+  "apkCommit": "2934f5b96a007afd4184a5e9f746e4599c1a9ca9",
+  "appVersion": "0.8.0085",
+  "build": "remote clean \u00b7 main at 2934f5b",
+  "deviceSerial": "127.0.0.1:15557",
+  "lab": null,
+  "ok": true,
+  "runtime": {
+    "installed": true,
+    "version": "ubuntu-r1-rc7"
+  },
+  "schema": 2,
+  "session": {
+    "artifactsAvailable": true,
+    "artifactsComplete": true,
+    "eventsFile": "/data/user/0/com.droiddeck.launcher/files/logs/2026-12-24-05-steam/events.jsonl",
+    "failure": null,
+    "firstFrame": true,
+    "focus": null,
+    "guestPid": null,
+    "id": "2026-12-24-05-steam",
+    "installing": null,
+    "lastTransitionAt": 1798153028468,
+    "logDir": "/data/user/0/com.droiddeck.launcher/files/logs/2026-12-24-05-steam",
+    "mode": "steam",
+    "output": [
+      1280,
+      720
+    ],
+    "phase": "IDLE",
+    "pip": false,
+    "program": null,
+    "refreshHz": 120.00000762939453,
+    "running": false,
+    "snapshot": {
+      "lastFailure": null,
+      "saves": 0,
+      "saving": false,
+      "slots": []
+    },
+    "steamUi": null,
+    "steamUrl": null,
+    "steamVr": false,
+    "suspended": false
+  }
+}
+[[32mab[0m] run 1/5 side=a done (gate=fail); cooldown 45s
+[[32mab[0m] === run 1/5 side=b driver='freedreno-guest' ===
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+usage: droiddeckctl [-h] [--adb ADB] [--serial SERIAL]
+                    {devices,state,start,run,wait,stop,save,resume,launch,quit,library,xodus,cloud,focus,guest,native,cdp,input,ui,android,app,drawer,settings,setting,steam,proot-profile,env,override,prefs,access,glasses,logs,screenshot,xr-frame,record,pacing,thermal,displays,wake} ...
+droiddeckctl: error: unrecognized arguments: Components
+Resolved ADB serial: 127.0.0.1:15557
+dd_import: candidates:
+
+dd_import: push: 
+usage: droiddeckctl [-h] [--adb ADB] [--serial SERIAL]
+                    {devices,state,start,run,wait,stop,save,resume,launch,quit,library,xodus,cloud,focus,guest,native,cdp,input,ui,android,app,drawer,settings,setting,steam,proot-profile,env,override,prefs,access,glasses,logs,screenshot,xr-frame,record,pacing,thermal,displays,wake} ...
+droiddeckctl: error: unrecognized arguments: Turnip-Duo-v9.9-glibc-guest.zip
+Resolved ADB serial: 127.0.0.1:15557
+dd_import: freedreno-guest — picker state captured above; if the confirm tap was not made, the next session log check will fail loudly
+AB_VERIFY_DRIVER: linuxDriver=freedreno-guest (want freedreno-guest)
+[[32mab[0m] reset (interactive: operator brings the workload to its fixed start state)
+Resolved ADB serial: 127.0.0.1:15557
+wl_reset: session phase=FAILED
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+Resolved ADB serial: 127.0.0.1:15557
+wl_reset: steam start failed

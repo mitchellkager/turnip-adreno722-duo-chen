@@ -1,0 +1,30 @@
+{
+  "id": "b11473185",
+  "name": "Sifu A/B bench item100",
+  "command": "cd /home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo/bench/droiddeck && ADB_SERIAL=127.0.0.1:15557 bash run-sifu-ab.sh 2>&1",
+  "description": "Item 100 first live A/B: 5 runs/arm, stock DD-Turnip v1.9.0 (A) vs Turnip-Duo v9.9 glibc guest ICD (B), fresh session + Sifu menu scene per run, GPU/logcat/pacing per run, revert to stock at the end.",
+  "status": "failed",
+  "outputPath": ".pi/tasks/01a2a987-691c-70d3-b4d2-1004b5c5cb09-1541396/b11473185.output",
+  "cwd": "/home/mkager/orca/workspaces/turnip-adreno722-duo-chen/galeocerdo",
+  "startTime": 1798152887717,
+  "endTime": 1798153129800,
+  "exitCode": 1,
+  "signal": null,
+  "pid": 1637390,
+  "bytesWritten": 5132,
+  "isAgent": false,
+  "surviveReload": false,
+  "error": "Exited with code 1",
+  "notified": true,
+  "notifyOnCompletion": true,
+  "triggerOnCompletion": true,
+  "timeoutSeconds": 27000,
+  "shellPolicy": {
+    "policy": "inherit",
+    "executable": "/bin/bash",
+    "argvPrefix": [
+      "-c"
+    ],
+    "dialect": "bash"
+  }
+}

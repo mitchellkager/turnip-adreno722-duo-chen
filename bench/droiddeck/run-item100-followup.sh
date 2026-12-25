@@ -5,9 +5,11 @@
 #
 #   0. preflight  — device reachable; linuxDriver pref == stock DD-Turnip
 #                   (restore it if not — the owner's device must end stock)
-#   1. Arm A      — one CLEAN run: fresh session + Sifu scene gate, full 60 s
-#                   sample window (GPU sampler / SF / pacing / gfxinfo), then
-#                   the FULL session log bundle pulled
+#   1. Arm A      — one CLEAN run: fresh session + game scene gate (Art of
+#                   Rally primary, BALL X PIT fallback — lighter titles per
+#                   the 2026-12-24 owner decision; Sifu left the critical
+#                   path), full 60 s sample window (GPU sampler / SF / pacing
+#                   / gfxinfo), then the FULL session log bundle pulled
 #   2. Arm B      — one run that captures the FULL crashed-session bundle
 #                   (launcher session.log, guest entries, events.jsonl,
 #                   device.txt, diagnostics manifest) + per-run logcat, so the
@@ -28,8 +30,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../core/capture.sh"
 # shellcheck source=driver.sh
 . "$HERE/driver.sh"          # ddctl, dd_arm_a/b, dd_phase, AB_* (sources release-defaults.env)
-# shellcheck source=workloads/sifu-scene.sh
-. "$HERE/workloads/sifu-scene.sh"   # wl_reset / wl_gate / wl_collect
+# shellcheck source=workloads/light-scene.sh
+. "$HERE/workloads/light-scene.sh"   # wl_reset / wl_gate / wl_collect + PRIMARY_ID/FALLBACK_ID
 
 RUN_DIR="${1:?usage: run-item100-followup.sh <run-dir>}"
 mkdir -p "$RUN_DIR"
@@ -126,7 +128,13 @@ fi
 case "$(dd_phase)" in
   READY)
     log "arm B: guest reached READY (driver no longer crashes?) — measuring"
-    ddctl launch "$DD_APP_ID" --wait --timeout "${SIFU_START_TIMEOUT:-900}" >/dev/null 2>&1 || B_GATE=launch-fail
+    b_app=""
+    for app_id in "$PRIMARY_ID" "$FALLBACK_ID"; do
+      if ddctl launch "$app_id" --wait --timeout "${GAME_START_TIMEOUT:-600}" >/dev/null 2>&1; then
+        b_app="$app_id"; echo "$app_id" > "$B_DIR/launched-app.txt"; break
+      fi
+    done
+    [ -n "$b_app" ] || B_GATE=launch-fail
     if [ "$B_GATE" = ok ]; then
       wl_gate "$B_DIR" || B_GATE=scene-fail
       [ "$B_GATE" = ok ] && measure_window "$B_DIR"
@@ -177,7 +185,7 @@ def stats(vals):
     return (round(sum(vals) / len(vals), 1), max(vals))
 
 def arm_row(side, d, tline):
-    r = dict(arm=side, gate="", session_outcome="",
+    r = dict(arm=side, gate="", session_outcome="", game_app_id="",
              scene_fps="", scene_frames="", scene_cadence_ms="", scene_off_cadence_pct="",
              gpu_busy_avg_pct="", gpu_busy_max_pct="", gpu_clk_avg_khz="", gpu_temp_avg_c="",
              samples_n="", sf_frames="", window_s="",
@@ -190,6 +198,7 @@ def arm_row(side, d, tline):
         r["duration_s"] = int(kv["t1"]) - int(kv["t0"]) if kv.get("t0") and kv.get("t1") else ""
         r["gate"] = kv.get("gate", kv.get("outcome", ""))
     for row in jrows(d + "/extra.jsonl"):
+        if row.get("game_app_id"): r["game_app_id"] = row["game_app_id"]
         for k, src in (("scene_fps", "scene_fps"), ("scene_frames", "scene_frames"),
                        ("scene_cadence_ms", "scene_cadence_ms"),
                        ("scene_off_cadence_pct", "scene_off_cadence_pct")):
