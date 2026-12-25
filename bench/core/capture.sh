@@ -42,7 +42,9 @@ start_sampler() { # <rundir>
     local out tag v busy clk temp
     while :; do
       busy=NA clk=NA temp=NA
-      out=$(dsh "$devcmd" 2>/dev/null | tr -d '\r')
+      # set -e + pipefail are inherited from run.sh: one transient adb blip
+      # would otherwise kill the whole sampler (no sample.jsonl at all).
+      out=$(dsh "$devcmd" 2>/dev/null | tr -d '\r') || out=""
       while IFS='|' read -r tag v; do
         case $tag in B) busy=$v ;; C) clk=$v ;; T) temp=$v ;; esac
       done <<<"$out"
